@@ -30,3 +30,8 @@ lto = true
 codegen-units = 1
 panic = 'abort'
 strip = true
+
+# objc2 0.5's debug-only message-send type checks panic on newer macOS
+# (NSEnumerator return type 'q' vs 'Q'), crashing winit at startup.
+[profile.dev.package.objc2]
+debug-assertions = false
