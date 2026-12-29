@@ -55,7 +55,7 @@ pub fn debug_animation_playback(
 
 /// Debug system to check scene loading
 pub fn debug_scene_loading(
-    scenes: Query<(Entity, &SceneRoot), Added<SceneRoot>>,
+    scenes: Query<(Entity, &WorldAssetRoot), Added<WorldAssetRoot>>,
     children: Query<&Children>,
 ) {
     for (entity, _scene) in scenes.iter() {

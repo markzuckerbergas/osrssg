@@ -57,7 +57,7 @@ impl Default for MinimapSettings {
     }
 }
 
-/// Animation system using AnimationGraph approach for Bevy 0.16
+/// Animation system using the AnimationGraph approach
 #[derive(Resource)]
 pub struct UnitAnimations {
     pub walk_node: AnimationNodeIndex,

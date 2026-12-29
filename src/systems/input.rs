@@ -118,7 +118,7 @@ pub fn handle_movement_command(
     selected_units: Query<Entity, (With<Selected>, With<Controllable>)>,
     static_obstacles: Query<&Transform, With<StaticObstacle>>,
     resource_nodes: Query<(Entity, &Transform, &ResourceNode), With<ResourceNode>>,
-    mut gather_events: EventWriter<GatherEvent>,
+    mut gather_events: MessageWriter<GatherEvent>,
     mut commands: Commands,
 ) {
     if !buttons.just_pressed(MouseButton::Right) {
@@ -325,7 +325,7 @@ pub fn handle_drag_selection_start(
             border: UiRect::all(Val::Px(1.0)),
             ..default()
         },
-        BorderColor(Color::srgba(1.0, 1.0, 1.0, 0.8)),
+        BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.8)),
         BackgroundColor(Color::srgba(0.5, 0.5, 1.0, 0.2)),
         Name::new("DragSelectionBox"),
     ));
@@ -380,9 +380,9 @@ pub fn handle_drag_selection_complete(
     cameras: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
     drag_query: Query<(Entity, &DragSelection)>,
     box_query: Query<Entity, With<DragSelectionBox>>,
-    units: Query<(Entity, &GlobalTransform), (With<Controllable>, With<SceneRoot>)>,
+    units: Query<(Entity, &GlobalTransform), (With<Controllable>, With<WorldAssetRoot>)>,
     selected: Query<Entity, With<Selected>>,
-    mut selection_events: EventWriter<SelectionChanged>,
+    mut selection_events: MessageWriter<SelectionChanged>,
 ) {
     if !buttons.just_released(MouseButton::Left) || drag_query.is_empty() {
         return;
@@ -598,7 +598,7 @@ pub fn handle_double_click_selection(
     time: Res<Time>,
     windows: Query<&Window>,
     cameras: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
-    units: Query<(Entity, &GlobalTransform), (With<Controllable>, With<SceneRoot>)>,
+    units: Query<(Entity, &GlobalTransform), (With<Controllable>, With<WorldAssetRoot>)>,
     selected: Query<Entity, With<Selected>>,
     mut last_click_time: Local<f32>,
     mut last_click_pos: Local<Vec2>,

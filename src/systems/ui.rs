@@ -29,7 +29,7 @@ fn setup_inventory_ui(commands: &mut Commands) {
                 ..default()
             },
             BackgroundColor(Color::srgb(0.15, 0.12, 0.08)), // Dark brown OSRS-style background
-            BorderColor(Color::srgb(0.6, 0.5, 0.3)), // Gold-ish border
+            BorderColor::all(Color::srgb(0.6, 0.5, 0.3)), // Gold-ish border
             GlobalZIndex(500), // Above most UI but below minimap
             InventoryRoot,
             InventoryBorder,
@@ -68,7 +68,7 @@ fn setup_inventory_ui(commands: &mut Commands) {
                         ..default()
                     },
                     BackgroundColor(Color::srgb(0.2, 0.18, 0.15)), // Slightly lighter than background
-                    BorderColor(Color::srgb(0.4, 0.35, 0.25)), // Darker border for slots
+                    BorderColor::all(Color::srgb(0.4, 0.35, 0.25)), // Darker border for slots
                     InventorySlot { slot_index },
                     Name::new(format!("InventorySlot_{}", slot_index)),
                 ))
@@ -81,8 +81,8 @@ fn setup_inventory_ui(commands: &mut Commands) {
 
 /// Updates the inventory UI based on selection and inventory changes
 pub fn update_inventory_ui(
-    mut selection_events: EventReader<SelectionChanged>,
-    mut inventory_events: EventReader<InventoryChanged>,
+    mut selection_events: MessageReader<SelectionChanged>,
+    mut inventory_events: MessageReader<InventoryChanged>,
     selected_units_query: Query<Entity, (With<Selected>, With<Controllable>)>,
     mut inventory_root_query: Query<&mut Node, (With<InventoryRoot>, Without<InventorySlot>)>,
     mut inventory_slots_query: Query<(Entity, &InventorySlot, &mut BackgroundColor), With<InventorySlot>>,
@@ -152,7 +152,7 @@ pub fn update_inventory_ui(
                             parent.spawn((
                                 Text::new(item_stack.qty.to_string()),
                                 TextFont {
-                                    font_size: 10.0,
+                                    font_size: FontSize::Px(10.0),
                                     ..default()
                                 },
                                 TextColor(Color::WHITE),

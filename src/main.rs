@@ -5,9 +5,9 @@ use osrssg::*;
 fn main() {
     App::new()
         .add_plugins(DefaultPlugins)
-        .add_event::<GatherEvent>()
-        .add_event::<SelectionChanged>()
-        .add_event::<InventoryChanged>()
+        .add_message::<GatherEvent>()
+        .add_message::<SelectionChanged>()
+        .add_message::<InventoryChanged>()
         .init_resource::<GameState>()
         .init_resource::<CameraSettings>()
         .init_resource::<MinimapSettings>()
@@ -29,7 +29,7 @@ fn main() {
             (
                 // === INPUT PHASE ===
                 // Minimap (runs first to get priority)
-                (handle_minimap_drag, handle_minimap_click),
+                handle_minimap_drag,
                 // Input handling
                 (
                     handle_double_click_selection, // AoE2-style double-click selection

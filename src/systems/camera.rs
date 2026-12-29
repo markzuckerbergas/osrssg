@@ -120,7 +120,7 @@ pub fn edge_scrolling(
 
 /// Handles camera zoom with mouse wheel
 pub fn camera_zoom(
-    mut scroll_events: EventReader<bevy::input::mouse::MouseWheel>,
+    mut scroll_events: MessageReader<bevy::input::mouse::MouseWheel>,
     mut cameras: Query<&mut Transform, (With<Camera>, With<MainCamera>)>,
     settings: Res<CameraSettings>,
 ) {

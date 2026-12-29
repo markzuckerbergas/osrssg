@@ -1,6 +1,6 @@
 use crate::{components::*, resources::*};
 use bevy::prelude::*;
-use rand::Rng;
+use rand::{Rng, RngExt};
 
 /// Resource node spawning system for the RuneScape-style gathering game
 /// 
@@ -65,7 +65,7 @@ pub fn spawn_resources(
     units: Query<&Transform, (With<Controllable>, Without<ResourceNode>)>,
 ) {
     let config = ResourceSpawnConfig::default();
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     info!("🌲⛏️ Spawning resource nodes in the world");
 
@@ -124,8 +124,8 @@ pub fn spawn_resources(
         // Try to find a valid spawn position
         while attempts < max_attempts {
             // Generate grid-aligned position
-            let x = rng.gen_range(config.world_min.x as i32..=config.world_max.x as i32) as f32;
-            let z = rng.gen_range(config.world_min.z as i32..=config.world_max.z as i32) as f32;
+            let x = rng.random_range(config.world_min.x as i32..=config.world_max.x as i32) as f32;
+            let z = rng.random_range(config.world_min.z as i32..=config.world_max.z as i32) as f32;
             let potential_pos = Vec3::new(x, 0.1, z); // Slightly above ground, consistent with characters
 
             let mut position_valid = true;
@@ -164,7 +164,7 @@ pub fn spawn_resources(
             spawned_resources.push(position);
 
             // Choose resource type based on weighted probability
-            let random_val: f32 = rng.gen();
+            let random_val: f32 = rng.random();
             let mut cumulative_weight = 0.0;
             let mut chosen_resource = ResourceKind::Wood; // Default fallback
 
@@ -247,8 +247,8 @@ pub fn find_safe_resource_position(
     max_attempts: usize,
 ) -> Option<Vec3> {
     for _ in 0..max_attempts {
-        let x = rng.gen_range(world_min.x as i32..=world_max.x as i32) as f32;
-        let z = rng.gen_range(world_min.z as i32..=world_max.z as i32) as f32;
+        let x = rng.random_range(world_min.x as i32..=world_max.x as i32) as f32;
+        let z = rng.random_range(world_min.z as i32..=world_max.z as i32) as f32;
         let potential_pos = Vec3::new(x, 0.1, z);
 
         let mut position_valid = true;

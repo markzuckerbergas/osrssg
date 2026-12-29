@@ -5,7 +5,7 @@ use std::collections::HashMap;
 /// System that processes GatherEvent and creates GatherTask components
 /// This runs right after movement command generation
 pub fn issue_gather_task(
-    mut gather_events: EventReader<GatherEvent>,
+    mut gather_events: MessageReader<GatherEvent>,
     resource_nodes: Query<(&ResourceNode, &Transform)>,
     mut units: Query<(Entity, &Transform, &mut Inventory), With<Controllable>>,
     mut commands: Commands,
@@ -76,7 +76,7 @@ pub fn process_gathering_state_machine(
     time: Res<Time>,
     mut units: Query<(Entity, &Transform, &mut GatherTask, &mut Inventory), With<Controllable>>,
     mut resource_nodes: Query<(&mut ResourceNode, &Transform), (With<ResourceNode>, Without<Controllable>)>,
-    mut inventory_events: EventWriter<InventoryChanged>,
+    mut inventory_events: MessageWriter<InventoryChanged>,
     mut commands: Commands,
 ) {
     // Group units by their target resource for optimized processing

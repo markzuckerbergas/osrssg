@@ -2,11 +2,15 @@
 name = "osrssg"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.97.1" # required by Bevy 0.20
 
 [dependencies]
-bevy = "0.16.1"
-bevy_picking = { version = "0.16.1", features = ["bevy_mesh_picking_backend"] }
-rand = "0.8"
+bevy = "0.20.1"
+rand = "0.10"
+
+# rand 0.10 uses getrandom 0.4, which needs this feature to work in the browser
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [profile.dev]
 opt-level = 1
@@ -30,8 +34,3 @@ lto = true
 codegen-units = 1
 panic = 'abort'
 strip = true
-
-# objc2 0.5's debug-only message-send type checks panic on newer macOS
-# (NSEnumerator return type 'q' vs 'Q'), crashing winit at startup.
-[profile.dev.package.objc2]
-debug-assertions = false

@@ -1,6 +1,6 @@
 use crate::{components::*, resources::*};
-use bevy::{gltf::GltfAssetLabel, prelude::*, render::camera::ScalingMode};
-use rand::Rng;
+use bevy::{camera::ScalingMode, gltf::GltfAssetLabel, prelude::*};
+use rand::RngExt;
 
 /// Sets up the game scene
 pub fn setup_scene(
@@ -18,7 +18,7 @@ pub fn setup_scene(
     // Remove the old UnitAnimations resource setup from here
 
     // Lighting setup
-    commands.insert_resource(AmbientLight {
+    commands.insert_resource(GlobalAmbientLight {
         color: Color::WHITE,
         brightness: 0.8,
         affects_lightmapped_meshes: false,
@@ -29,7 +29,7 @@ pub fn setup_scene(
         DirectionalLight {
             color: Color::srgb(1.0, 0.95, 0.85),
             illuminance: 8000.0,
-            shadows_enabled: false,
+            shadow_maps_enabled: false,
             ..default()
         },
         Transform::from_xyz(-1.0, 10.0, 1.0).looking_at(Vec3::ZERO, Vec3::Y),
@@ -37,7 +37,7 @@ pub fn setup_scene(
 
     // Spawn multiple player units with proper spacing
     let player_scene = asset_server.load(GltfAssetLabel::Scene(0).from_asset("player.glb"));
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // Define box positions early so we can check against them during character spawning
     let box_positions = [
@@ -64,8 +64,8 @@ pub fn setup_scene(
 
         // Try to find a valid spawn position that doesn't conflict with existing characters or boxes
         while attempts < max_attempts {
-            let x = rng.gen_range(-8..8) as f32; // Integer grid coordinates
-            let z = rng.gen_range(-8..8) as f32;
+            let x = rng.random_range(-8..8) as f32; // Integer grid coordinates
+            let z = rng.random_range(-8..8) as f32;
             let potential_pos = Vec3::new(x, 0.1, z); // Grid-aligned position, slightly higher
 
             let mut position_valid = true;
@@ -156,7 +156,7 @@ pub fn setup_scene(
         );
 
         commands.spawn((
-            SceneRoot(player_scene.clone()),
+            WorldAssetRoot(player_scene.clone()),
             character_transform,
             Controllable,
             CollisionRadius::default(),

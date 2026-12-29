@@ -20,7 +20,7 @@ A real-time strategy game that merges the immersive world of Old School RuneScap
 
 ## 🛠️ Technology Stack
 
-- **Engine**: [Bevy Engine](https://bevyengine.org/) (Rust game engine)
+- **Engine**: [Bevy Engine](https://bevy.org/) 0.20 (Rust game engine)
 - **Graphics**: 3D rendering with isometric camera projection
 - **Assets**: GLTF models with embedded animations
 
@@ -28,7 +28,7 @@ A real-time strategy game that merges the immersive world of Old School RuneScap
 
 ### Prerequisites
 
-1. Install Rust: [rustup.rs](https://rustup.rs/)
+1. Install Rust 1.97.1 or newer (required by Bevy 0.20): [rustup.rs](https://rustup.rs/)
 2. Clone this repository
 
 ### Running the Game
@@ -135,7 +135,8 @@ Install the required tools for WASM compilation:
 rustup target add wasm32-unknown-unknown
 
 # Install wasm-bindgen for JavaScript bindings
-cargo install wasm-bindgen-cli
+# The CLI version must match the wasm-bindgen version in Cargo.lock (0.2.131 for Bevy 0.20.1)
+cargo install wasm-bindgen-cli --version 0.2.131 --locked
 
 # Install wasm-opt for size optimization (via binaryen)
 brew install binaryen  # macOS
@@ -173,10 +174,8 @@ The `Cargo.toml` includes specialized profiles for maximum size reduction:
 
 ### Deployment Results
 
-The optimized build achieves good size reductions while maintaining reliability:
-- **Original build**: ~25MB WASM file
-- **Optimized build**: ~20MB WASM file  
-- **Size reduction**: 20% smaller, reliable compatibility
+Measured with Bevy 0.20.1 (release build, after `wasm-bindgen`, without `wasm-opt`):
+- **WASM file**: ~28MB (~7.7MB gzipped, which is what GitHub Pages serves)
 
 ### GitHub Pages Setup
 

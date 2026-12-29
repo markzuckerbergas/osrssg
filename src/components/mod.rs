@@ -22,20 +22,20 @@ use bevy::prelude::*;
 // - Capacity: Inventory limits (28 slots max)
 
 /// Event emitted when a unit should gather from a resource node
-#[derive(Event)]
+#[derive(Message)]
 pub struct GatherEvent {
     pub unit: Entity,
     pub resource: Entity,
 }
 
 /// Event emitted when unit selection changes
-#[derive(Event)]
+#[derive(Message)]
 pub struct SelectionChanged {
     pub selected_units: Vec<Entity>,
 }
 
 /// Event emitted when a unit's inventory changes
-#[derive(Event)]
+#[derive(Message)]
 pub struct InventoryChanged {
     pub unit: Entity,
 }

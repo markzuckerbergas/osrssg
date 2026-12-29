@@ -23,7 +23,7 @@ pub fn setup_minimap(mut commands: Commands, minimap_settings: Res<MinimapSettin
                 ..default()
             },
             BackgroundColor(Color::srgba(0.1, 0.1, 0.1, 0.8)), // Semi-transparent dark background
-            BorderColor(Color::WHITE),
+            BorderColor::all(Color::WHITE),
             GlobalZIndex(100), // Ensure minimap appears above other UI
             MinimapUI,
         ))
@@ -32,7 +32,7 @@ pub fn setup_minimap(mut commands: Commands, minimap_settings: Res<MinimapSettin
             parent.spawn((
                 Text::new("Map"),
                 TextFont {
-                    font_size: 12.0,
+                    font_size: FontSize::Px(12.0),
                     ..default()
                 },
                 TextColor(Color::WHITE),
@@ -47,7 +47,6 @@ pub fn setup_minimap(mut commands: Commands, minimap_settings: Res<MinimapSettin
                     ..default()
                 },
                 BackgroundColor(Color::srgba(0.2, 0.3, 0.2, 0.5)), // Dark green map background
-                Interaction::default(), // Make it interactive for clicking
                 MinimapUI,              // Also tag this as minimap for easy querying
             ));
         });
@@ -209,9 +208,8 @@ pub fn update_minimap(
                         ..default()
                     },
                     BackgroundColor(Color::NONE), // Transparent background
-                    BorderColor(Color::WHITE),    // White border for visibility
+                    BorderColor::all(Color::WHITE),    // White border for visibility
                     GlobalZIndex(102),            // Ensure viewport appears above dots
-                    Interaction::default(),       // Make viewport draggable
                     MinimapCameraViewport,
                 ));
             });
@@ -232,139 +230,6 @@ pub fn toggle_minimap_visibility(
             };
         }
         info!("🗺️ Toggled minimap visibility (Press M to toggle)");
-    }
-}
-
-/// Handle minimap clicks to move camera
-pub fn handle_minimap_click(
-    mut camera_query: Query<&mut Transform, With<MainCamera>>,
-    camera_settings: Res<CameraSettings>,
-    minimap_settings: Res<MinimapSettings>,
-    minimap_query: Query<&Interaction, (Changed<Interaction>, With<MinimapUI>)>,
-    windows: Query<&Window>,
-) {
-    // Only handle clicks on the minimap area itself
-    for interaction in minimap_query.iter() {
-        if *interaction == Interaction::Pressed {
-            if let Ok(window) = windows.single() {
-                if let Some(cursor_position) = window.cursor_position() {
-                    // SIMPLIFIED APPROACH: Direct mapping without complex transformations
-
-                    // Calculate minimap area bounds
-                    let minimap_size = minimap_settings.size.x; // 200.0
-                    let window_size = Vec2::new(window.width(), window.height());
-
-                    // Account for the UI structure: minimap container with padding and title
-                    let container_padding = 4.0; // From Node padding in setup_minimap
-                    let title_height = 16.0; // Approximate height for title text
-                    let border_width = 2.0; // From border in setup_minimap
-
-                    // Calculate actual map area position and size
-                    let total_padding = container_padding + border_width;
-                    let map_area_size = minimap_size - (total_padding * 2.0);
-                    let map_area_height = map_area_size * 0.9; // 90% height for map area
-
-                    // Minimap screen position (bottom-right with padding)
-                    let minimap_screen_pos = Vec2::new(
-                        window_size.x - minimap_size - 10.0,
-                        window_size.y - minimap_size - 10.0,
-                    );
-
-                    // Map area position within the minimap
-                    let map_area_pos = Vec2::new(
-                        minimap_screen_pos.x + total_padding,
-                        minimap_screen_pos.y + total_padding + title_height,
-                    );
-
-                    // Check if click is within the actual map area
-                    let relative_to_map = cursor_position - map_area_pos;
-                    if relative_to_map.x >= 0.0
-                        && relative_to_map.x <= map_area_size
-                        && relative_to_map.y >= 0.0
-                        && relative_to_map.y <= map_area_height
-                    {
-                        // Convert click to normalized coordinates (0-1) within map area
-                        let click_percent = Vec2::new(
-                            relative_to_map.x / map_area_size,
-                            relative_to_map.y / map_area_height,
-                        );
-
-                        // Convert from minimap isometric space back to world coordinates
-                        // Use the same transformation as display but in reverse
-                        let display_angle =
-                            -std::f32::consts::PI / 4.0 + std::f32::consts::PI / 2.0; // 45°
-                        let cos_a = display_angle.cos();
-                        let sin_a = display_angle.sin();
-
-                        // Calculate the isometric bounds the same way as in display
-                        let bounds_min_world = camera_settings.bounds_min.xz();
-                        let bounds_max_world = camera_settings.bounds_max.xz();
-
-                        let corners = [
-                            bounds_min_world,
-                            Vec2::new(bounds_max_world.x, bounds_min_world.y),
-                            bounds_max_world,
-                            Vec2::new(bounds_min_world.x, bounds_max_world.y),
-                        ];
-
-                        let mut iso_bounds_min = Vec2::new(f32::INFINITY, f32::INFINITY);
-                        let mut iso_bounds_max = Vec2::new(f32::NEG_INFINITY, f32::NEG_INFINITY);
-
-                        for corner in corners {
-                            let iso_corner = Vec2::new(
-                                corner.x * cos_a - corner.y * sin_a,
-                                corner.x * sin_a + corner.y * cos_a,
-                            );
-                            iso_bounds_min = iso_bounds_min.min(iso_corner);
-                            iso_bounds_max = iso_bounds_max.max(iso_corner);
-                        }
-
-                        // Convert click percentage to isometric coordinate
-                        let iso_world_bounds = iso_bounds_max - iso_bounds_min;
-                        let click_iso_pos = iso_bounds_min + (click_percent * iso_world_bounds);
-
-                        // Apply the INVERSE transformation to get back to world coordinates
-                        // For inverse rotation: R^(-1) = R^T, so negate the sine component
-                        let inv_cos_a = cos_a; // cos(-θ) = cos(θ)
-                        let inv_sin_a = -sin_a; // sin(-θ) = -sin(θ)
-
-                        let target_world_pos = Vec2::new(
-                            click_iso_pos.x * inv_cos_a - click_iso_pos.y * inv_sin_a,
-                            click_iso_pos.x * inv_sin_a + click_iso_pos.y * inv_cos_a,
-                        );
-
-                        // Move camera to the clicked position
-                        if let Ok(mut camera_transform) = camera_query.single_mut() {
-                            let new_camera_pos = Vec3::new(
-                                target_world_pos.x,
-                                camera_transform.translation.y, // Keep the same height
-                                target_world_pos.y,
-                            );
-
-                            // Clamp to camera bounds - this ensures the camera stays within world boundaries
-                            // The viewport box will be allowed to touch minimap edges when camera is at world boundaries
-                            let clamped_pos = Vec3::new(
-                                new_camera_pos.x.clamp(
-                                    camera_settings.bounds_min.x,
-                                    camera_settings.bounds_max.x,
-                                ),
-                                new_camera_pos.y,
-                                new_camera_pos.z.clamp(
-                                    camera_settings.bounds_min.z,
-                                    camera_settings.bounds_max.z,
-                                ),
-                            );
-
-                            camera_transform.translation = clamped_pos;
-                            info!(
-                                "🗺️ Camera moved to: {:?} from minimap click at {:?}",
-                                clamped_pos, click_percent
-                            );
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
