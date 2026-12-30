@@ -18,7 +18,7 @@ use crate::sim::{
     Paused,
 };
 
-const TITLE: &str = "Emilio & José";
+const TITLE: &str = "Game";
 const SAVE_EVERY: Duration = Duration::from_secs(5);
 
 /// What is in front of the player. The game stands still unless it is `Game`. Insert `Game` before
