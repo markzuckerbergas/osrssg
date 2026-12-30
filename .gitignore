@@ -10,6 +10,11 @@
 
 # saved game of a native run
 /save.json*
+/save.unreadable.json*
+/sound.json*
+
+# raw voice recordings; tools/voices.py cuts them into assets/voices
+/recordings/
 
 # written by web/build.sh
 /web/pkg/

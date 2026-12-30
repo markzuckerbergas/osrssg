@@ -19,6 +19,8 @@ bevy = { version = "0.20.1", default-features = false, features = [
   "bevy_world_serialization", "bevy_gltf", "bevy_animation", "gltf_animation",
   # UI with text
   "bevy_text", "bevy_ui", "bevy_ui_render", "bevy_picking", "ui_picking",
+  # voices
+  "bevy_audio", "vorbis",
 ] }
 # Saved games. Both are part of the engine's own dependencies already.
 serde = { version = "1", features = ["derive"] }

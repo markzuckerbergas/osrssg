@@ -8,7 +8,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 ROOT = os.path.abspath(sys.argv[1]); PORT = int(sys.argv[2]); GZIP = '--no-gzip' not in sys.argv
 CACHE = {}
 TYPES = {'.wasm': 'application/wasm', '.js': 'text/javascript', '.html': 'text/html; charset=utf-8',
-         '.glb': 'model/gltf-binary', '.json': 'application/json', '.png': 'image/png'}
+         '.glb': 'model/gltf-binary', '.json': 'application/json', '.png': 'image/png', '.ogg': 'audio/ogg'}
 
 class Handler(SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -34,4 +34,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header('Cache-Control', 'max-age=600'); self.send_header('Vary', 'Accept-Encoding')
         self.end_headers(); self.wfile.write(body)
 
-ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()
+class Server(ThreadingHTTPServer):
+    # The game asks for all its files at once; the default of 5 waiting connections drops some.
+    request_queue_size = 128
+
+Server(('127.0.0.1', PORT), Handler).serve_forever()

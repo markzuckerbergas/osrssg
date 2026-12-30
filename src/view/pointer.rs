@@ -6,6 +6,7 @@ use super::{
     camera::{CameraFocus, MainCamera, FORESHORTENING, SCREEN_DOWN, SCREEN_RIGHT},
     fog::Shade,
     menu::{in_game, MenuAction, Session},
+    voices::Chosen,
     FrameSet,
 };
 use crate::sim::{
@@ -152,16 +153,18 @@ fn press_keys(
     crew: Crew,
     mut focus: ResMut<CameraFocus>,
     mut orders: MessageWriter<IssueOrder>,
+    mut chosen: MessageWriter<Chosen>,
 ) {
     for (key, index) in [(KeyCode::Digit1, 0), (KeyCode::Digit2, 1)] {
         if keys.just_pressed(key) {
-            select_or_centre(&mut commands, &crew, &mut focus, index);
+            select_or_centre(&mut commands, &crew, &mut focus, &mut chosen, index);
         }
     }
     if keys.just_pressed(KeyCode::KeyA) {
         for (e, ..) in &crew {
             commands.entity(e).insert(Selected);
         }
+        chosen.write_batch(first(&crew, |_| true).map(Chosen));
     }
     if keys.just_pressed(KeyCode::Space) {
         if let Some((_, _, at, _)) = crew.iter().find(|(.., selected)| *selected) {
@@ -185,9 +188,26 @@ fn selection(crew: &Crew) -> Vec<Entity> {
         .collect()
 }
 
-fn select_or_centre(commands: &mut Commands, crew: &Crew, focus: &mut CameraFocus, index: u8) {
+/// The one with the lowest number.
+fn first(crew: &Crew, among: impl Fn(Entity) -> bool) -> Option<Entity> {
+    crew.iter()
+        .filter(|(e, ..)| among(*e))
+        .min_by_key(|(_, c, ..)| c.index)
+        .map(|(e, ..)| e)
+}
+
+fn select_or_centre(
+    commands: &mut Commands,
+    crew: &Crew,
+    focus: &mut CameraFocus,
+    chosen: &mut MessageWriter<Chosen>,
+    index: u8,
+) {
     let only = selection(crew).len() == 1;
     for (e, character, at, selected) in crew {
+        if character.index == index {
+            chosen.write(Chosen(e));
+        }
         if character.index != index {
             commands.entity(e).remove::<Selected>();
         } else if selected && only {
@@ -212,6 +232,7 @@ fn click_world(
     mut drag: ResMut<Drag>,
     mut orders: MessageWriter<IssueOrder>,
     mut given: MessageWriter<OrderGiven>,
+    mut chosen: MessageWriter<Chosen>,
 ) {
     let cursor = window.cursor_position();
     if hovered.ground.is_some() && buttons.any_just_pressed([MouseButton::Left, MouseButton::Right])
@@ -248,6 +269,7 @@ fn click_world(
         };
         // A click on nothing keeps the selection: losing it by accident is worse.
         if !hit.is_empty() {
+            chosen.write_batch(first(&crew, |e| hit.contains(&e)).map(Chosen));
             for (e, _, _, selected) in &crew {
                 if hit.contains(&e) {
                     commands.entity(e).insert(Selected);
@@ -294,6 +316,7 @@ fn click_hud(
     open: Res<OpenStation>,
     mut focus: ResMut<CameraFocus>,
     mut orders: MessageWriter<IssueOrder>,
+    mut chosen: MessageWriter<Chosen>,
 ) {
     let left = buttons.just_pressed(MouseButton::Left);
     let right = buttons.just_pressed(MouseButton::Right);
@@ -304,7 +327,7 @@ fn click_hud(
     let shown = shown_character(crew.iter().map(|(e, c, _, s)| (e, *c, s)));
     let order = match action {
         HudAction::PartyCard(index) => {
-            select_or_centre(&mut commands, &crew, &mut focus, index);
+            select_or_centre(&mut commands, &crew, &mut focus, &mut chosen, index);
             None
         }
         HudAction::Menu(action) => {

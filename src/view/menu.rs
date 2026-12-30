@@ -9,7 +9,9 @@ use super::{
     hud::{framed, slot_colour, text, HudRoot, FAINT, GOLD, INK},
     lessons::{self, LESSONS},
     pointer::{HudAction, OpenStation, Selected},
-    storage, FrameSet,
+    storage,
+    voices::Sound,
+    FrameSet,
 };
 use crate::sim::{
     save::{self, SaveGame},
@@ -41,6 +43,7 @@ pub enum MenuAction {
     Play,
     NewGame,
     Lessons,
+    Sound,
     Previous,
     Next,
     /// Back to, or out to, the menu.
@@ -56,6 +59,11 @@ pub struct Session {
     /// "New game" was clicked once while there is something to lose.
     sure: bool,
     pub wanted: Option<MenuAction>,
+}
+
+/// Not in the benchmark and not in `--shot`.
+pub fn started(session: Res<Session>) -> bool {
+    session.started
 }
 
 #[derive(Component)]
@@ -76,13 +84,13 @@ enum LessonText {
 }
 
 pub fn plugin(app: &mut App) {
-    let (mut saved, text) = (None, storage::read());
+    let (mut saved, text) = (None, storage::read(storage::SAVE));
     if let Some(text) = text {
         match save::parse(&text) {
             Ok(save) => saved = Some(save),
             Err(why) => {
                 warn!("the saved game cannot be read and was set aside: {why}");
-                storage::set_aside(&text);
+                storage::write("save.unreadable", &text);
             }
         }
     }
@@ -113,7 +121,11 @@ pub fn plugin(app: &mut App) {
                     .after(FrameSet::Input)
                     .before(FrameSet::Camera),
                 (show_panels, show_labels, show_lesson)
-                    .run_if(resource_changed::<Screen>.or_else(resource_changed::<Session>))
+                    .run_if(
+                        resource_changed::<Screen>
+                            .or_else(resource_changed::<Session>)
+                            .or_else(resource_changed::<Sound>),
+                    )
                     .in_set(FrameSet::Present),
             ),
         );
@@ -168,7 +180,12 @@ fn build(mut commands: Commands, picture: Res<lessons::Picture>) {
                         ..default()
                     },
                 ));
-                for action in [MenuAction::Play, MenuAction::Lessons, MenuAction::NewGame] {
+                for action in [
+                    MenuAction::Play,
+                    MenuAction::Lessons,
+                    MenuAction::NewGame,
+                    MenuAction::Sound,
+                ] {
                     p.spawn(button(action, 300.0))
                         .with_child((Label(action), text("", 17.0, INK)));
                 }
@@ -293,6 +310,11 @@ fn act(world: &mut World) {
             Screen::Game
         }
         (MenuAction::Lessons, _) => Screen::Lesson(0),
+        (MenuAction::Sound, _) => {
+            let mut sound = world.resource_mut::<Sound>();
+            sound.0 = !sound.0;
+            return;
+        }
         (MenuAction::Previous, Screen::Lesson(n)) => Screen::Lesson(n.saturating_sub(1)),
         (MenuAction::Next, Screen::Lesson(n)) if n + 1 < LESSONS => Screen::Lesson(n + 1),
         (MenuAction::Menu, Screen::Game) => {
@@ -328,7 +350,7 @@ fn autosave(world: &mut World) {
     if !world.resource::<Session>().started {
         return;
     }
-    let works = storage::write(&save::write(world));
+    let works = storage::write(storage::SAVE, &save::write(world));
     let mut session = world.resource_mut::<Session>();
     if session.storage_works != works {
         session.storage_works = works;
@@ -370,6 +392,7 @@ fn show_panels(
 fn show_labels(
     session: Res<Session>,
     screen: Res<Screen>,
+    sound: Res<Sound>,
     mut labels: Query<(&Label, &mut Text), Without<SaveNote>>,
     mut buttons: Query<(&HudAction, &mut Node)>,
     mut note: Single<&mut Text, With<SaveNote>>,
@@ -384,6 +407,8 @@ fn show_labels(
             MenuAction::NewGame => "New game",
             MenuAction::Next if *screen == Screen::Lesson(LESSONS - 1) => "Done",
             MenuAction::Next => "Next",
+            MenuAction::Sound if sound.0 => "Sound: on",
+            MenuAction::Sound => "Sound: off",
             _ => "How to play",
         }
         .into();

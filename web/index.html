@@ -38,6 +38,17 @@
   // Right-click is the move order.
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
+  // Browsers keep a page silent until the first click or key, and then sound has to be started
+  // again by hand. The game creates its AudioContext before that, so remember every one made.
+  if (window.AudioContext) {
+    const contexts = (boot.audio = []);
+    window.AudioContext = class extends window.AudioContext {
+      constructor(...args) { super(...args); contexts.push(this); }
+    };
+    const wake = () => contexts.forEach((c) => { if (c.state !== 'running' && c.state !== 'closed') c.resume().catch(() => {}); });
+    for (const type of ['pointerdown', 'pointerup', 'keydown']) window.addEventListener(type, wake, true);
+  }
+
   // Download with real progress while keeping streaming compilation.
   // `total` is the uncompressed size: Content-Length is the compressed size (or absent) when the
   // server compresses, so it cannot be used.

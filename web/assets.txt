@@ -57,3 +57,13 @@ models/tin_ore.glb
 models/tree_stump.glb
 models/tree.glb
 models/wolf.glb
+voices/jose/fight_1.ogg
+voices/jose/fight_2.ogg
+voices/jose/move_1.ogg
+voices/jose/move_2.ogg
+voices/jose/refuse_1.ogg
+voices/jose/refuse_2.ogg
+voices/jose/select_1.ogg
+voices/jose/select_2.ogg
+voices/jose/work_1.ogg
+voices/jose/work_2.ogg

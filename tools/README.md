@@ -1,7 +1,8 @@
-# Model tools
+# Model and voice tools
 
 - `tools/modelgen` (Python 3, standard library only) builds every model in `assets/models` from code. The same source always gives the same file.
 - `tools/gltf_tool.py` inspects any `.glb`.
+- `tools/voices.py` cuts one long voice recording into the clips the game plays; see below.
 - `examples/model_viewer.rs` renders any `.glb` off-screen, posed by a named clip, and writes PNG frames.
 
 ```bash
@@ -14,6 +15,20 @@ cargo run --example model_viewer -- assets/models/character_a.glb --clip Walk --
 ```
 
 `crate`, `flower`, `grass_tuft` and the plain `character` can be built too, but the game does not load them. The icons in `assets/icons` are 64 x 64 renders of the models.
+
+## Recording voices
+
+Record one take per character, with about two seconds of silence between the lines, then run `python3 tools/voices.py recordings/jose.m4a jose` from the repository folder. It needs `ffmpeg`. The order of the lines:
+
+| When | Variation 1 | Variation 2 |
+|---|---|---|
+| `select`: chosen | "Yes?" | "What is it?" |
+| `move`: sent to walk | "Right away." | "On my way." |
+| `work`: sent to work | "I'll get to it." | "Consider it done." |
+| `fight`: sent to fight | "Let's go!" | "It's mine!" |
+| `refuse`: cannot do it | "I can't do that." | "Not like this." |
+
+`VOICES` in `src/view/voices.rs` says which voice each character has. Further variations (`select_3.ogg`) are used as soon as they are listed in `web/assets.txt`, which the script does.
 
 ## Using your own model
 

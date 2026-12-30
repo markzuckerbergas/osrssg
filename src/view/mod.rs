@@ -12,6 +12,7 @@ pub mod overlay;
 pub mod pointer;
 pub mod storage;
 pub mod visuals;
+pub mod voices;
 
 use bevy::prelude::*;
 
@@ -39,5 +40,6 @@ pub fn view_plugin(app: &mut App) {
         minimap::plugin,
         lessons::plugin,
         menu::plugin,
+        voices::plugin,
     ));
 }
