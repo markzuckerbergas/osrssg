@@ -43,8 +43,9 @@ impl Default for MapSpec {
     }
 }
 
-const PASTURE_MIN: IVec2 = IVec2::new(-6, -18);
-const PASTURE_SIZE: IVec2 = IVec2::new(12, 9);
+/// Right beside the yard: a new player should see the cows without looking for them.
+const PASTURE_MIN: IVec2 = IVec2::new(0, -10);
+const PASTURE_SIZE: IVec2 = IVec2::new(8, 5);
 /// Kept free of trees and rocks, so that the way between house and stations is always open.
 const YARD_MIN: IVec2 = IVec2::new(-9, -5);
 const YARD_SIZE: IVec2 = IVec2::new(18, 13);
@@ -114,7 +115,7 @@ pub struct House;
 pub struct Roam {
     pub home: IVec2,
     /// Index into [`Herds`].
-    herd: usize,
+    pub(super) herd: usize,
     next_at: u64,
 }
 
@@ -124,9 +125,9 @@ pub struct Herd {
     pub kind: UnitKind,
     pub min: IVec2,
     pub size: IVec2,
-    count: u32,
+    pub(super) count: u32,
     /// Ticks between two newcomers.
-    every: u64,
+    pub(super) every: u64,
 }
 
 #[derive(Resource, Clone, Debug)]
@@ -145,11 +146,8 @@ fn middle(grid: &Grid) -> IVec2 {
     grid.size() / 2
 }
 
-pub fn setup(mut commands: Commands, spec: Res<MapSpec>) {
-    let mut grid = Grid::new(spec.size);
-    let mut rng = ChaCha8Rng::seed_from_u64(spec.seed);
-    let c = middle(&grid);
-
+pub(super) fn spawn_buildings(commands: &mut Commands, grid: &mut Grid) {
+    let c = middle(grid);
     for (kind, at) in BUILDINGS {
         let (min, size) = (c + at, kind.def().size);
         grid.block(min, size);
@@ -163,10 +161,18 @@ pub fn setup(mut commands: Commands, spec: Res<MapSpec>) {
             building.insert(House);
         }
     }
+}
+
+pub fn setup(mut commands: Commands, spec: Res<MapSpec>) {
+    let mut grid = Grid::new(spec.size);
+    let mut rng = ChaCha8Rng::seed_from_u64(spec.seed);
+    let c = middle(&grid);
+
+    spawn_buildings(&mut commands, &mut grid);
 
     let mut placed: Vec<IVec2> = Vec::new();
     for (kind, at) in STARTER_NODES {
-        spawn_node(&mut commands, &mut grid, kind, c + at);
+        spawn_node(&mut commands, &mut grid, ResourceNode::full(kind), c + at);
         placed.push(c + at);
     }
     let square = |middle: IVec2, radius: i32| (middle - radius, IVec2::splat(2 * radius + 1));
@@ -214,7 +220,7 @@ pub fn setup(mut commands: Commands, spec: Res<MapSpec>) {
                 .all(|(min, size)| gap(at, *min, *size) != IVec2::ZERO)
                 && placed.iter().all(|p| (at - p).abs().max_element() >= 2);
             if clear {
-                spawn_node(&mut commands, &mut grid, kind, at);
+                spawn_node(&mut commands, &mut grid, ResourceNode::full(kind), at);
                 placed.push(at);
                 left -= 1;
             }
@@ -272,16 +278,27 @@ fn stands_on(min: IVec2, size: IVec2) -> impl Bundle {
     )
 }
 
-fn spawn_node(commands: &mut Commands, grid: &mut Grid, kind: ResourceKind, at: IVec2) {
-    grid.block(at, IVec2::ONE);
-    commands.spawn((
-        ResourceNode {
+impl ResourceNode {
+    fn full(kind: ResourceKind) -> Self {
+        Self {
             kind,
             remaining: kind.def().amount,
             regrow_at: 0,
+        }
+    }
+}
+
+pub(super) fn spawn_node(commands: &mut Commands, grid: &mut Grid, node: ResourceNode, at: IVec2) {
+    let def = node.kind.def();
+    grid.block(at, IVec2::ONE);
+    commands.spawn((
+        node,
+        if node.remaining > 0 {
+            def.visual
+        } else {
+            def.depleted
         },
-        kind.def().visual,
-        PickBox(kind.def().pick_half),
+        PickBox(def.pick_half),
         stands_on(at, IVec2::ONE),
     ));
 }
@@ -308,12 +325,20 @@ pub fn spawn_unit<'a>(
     unit
 }
 
-fn spawn_animal(commands: &mut Commands, grid: &mut Grid, index: usize, herd: &Herd, at: IVec2) {
-    spawn_unit(commands, grid, herd.kind, herd.kind.def().visual, at).insert(Roam {
+pub(super) fn spawn_animal<'a>(
+    commands: &'a mut Commands,
+    grid: &mut Grid,
+    index: usize,
+    herd: &Herd,
+    at: IVec2,
+) -> EntityCommands<'a> {
+    let mut animal = spawn_unit(commands, grid, herd.kind, herd.kind.def().visual, at);
+    animal.insert(Roam {
         home: herd.min + herd.size / 2,
         herd: index,
         next_at: 0,
     });
+    animal
 }
 
 /// Shows a node as empty when its last item is gone, and fills it again when its time comes.
@@ -332,11 +357,12 @@ pub fn regrow(tick: Res<SimTick>, mut nodes: Query<(&mut ResourceNode, &mut Visu
     }
 }
 
-/// Sends idle animals for a short walk now and then.
+/// Sends idle animals for a walk now and then, inside the place where they live.
 pub fn roam(
     tick: Res<SimTick>,
     mut rng: ResMut<SimRng>,
     grid: Res<Grid>,
+    herds: Res<Herds>,
     order: Res<super::units::SimOrder>,
     mut animals: Query<(&UnitOrder, &mut Roam)>,
     mut orders: MessageWriter<IssueOrder>,
@@ -350,8 +376,12 @@ pub fn roam(
         }
         let first = roam.next_at == 0;
         roam.next_at = tick.0 + rng.0.random_range(80..=240);
-        let d = IVec2::new(rng.0.random_range(-5..=5), rng.0.random_range(-3..=3));
-        let to = roam.home + d;
+        let herd = &herds.0[roam.herd];
+        let to = herd.min
+            + IVec2::new(
+                rng.0.random_range(0..herd.size.x),
+                rng.0.random_range(0..herd.size.y),
+            );
         if !first && grid.is_free(to) {
             orders.write(IssueOrder {
                 units: vec![e],

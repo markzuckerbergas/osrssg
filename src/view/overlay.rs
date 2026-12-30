@@ -4,6 +4,7 @@
 use bevy::prelude::*;
 
 use super::{
+    camera::MainCamera,
     fog::Shade,
     hud::text,
     pointer::{Drag, OrderGiven},
@@ -159,7 +160,7 @@ fn spawn_floats(
 fn move_floats(
     mut commands: Commands,
     time: Res<Time>,
-    camera: Single<(&Camera, &GlobalTransform)>,
+    camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
     mut floats: Query<(
         Entity,
         &Float,
@@ -190,7 +191,7 @@ fn move_floats(
 /// A bar over everyone in sight who is hurt.
 fn health_bars(
     mut commands: Commands,
-    camera: Single<(&Camera, &GlobalTransform)>,
+    camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
     units: Query<(Entity, &Transform, &UnitKind, &Shade, &Vitals)>,
     mut bars: Query<(Entity, &HealthBar, &mut Node, &Children), Without<HealthFill>>,
     mut fills: Query<&mut Node, With<HealthFill>>,

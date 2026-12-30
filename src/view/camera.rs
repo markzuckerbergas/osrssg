@@ -7,7 +7,7 @@ use bevy::{
     prelude::*,
 };
 
-use super::FrameSet;
+use super::{menu::in_game, FrameSet};
 use crate::sim::world::MapSpec;
 
 const DIRECTION: Vec3 = Vec3::new(1.0, 1.0, 1.0);
@@ -23,6 +23,18 @@ pub struct CameraFocus {
     pub height: f32,
 }
 
+/// The camera that shows the map. The lessons have one of their own.
+#[derive(Component)]
+pub struct MainCamera;
+
+/// The view a new game starts with.
+pub fn home_focus(spec: &MapSpec) -> CameraFocus {
+    CameraFocus {
+        at: spec.size.as_vec2() / 2.0 + Vec2::new(0.5, 2.5),
+        height: 15.0,
+    }
+}
+
 /// Ground directions of "right" and "down" on the screen.
 pub const SCREEN_RIGHT: Vec2 = Vec2::new(
     std::f32::consts::FRAC_1_SQRT_2,
@@ -36,17 +48,20 @@ pub const SCREEN_DOWN: Vec2 = Vec2::new(
 pub const FORESHORTENING: f32 = 0.577_350_3;
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, setup)
-        .add_systems(Update, (steer, place).chain().in_set(FrameSet::Camera));
+    app.add_systems(Startup, setup).add_systems(
+        Update,
+        (steer.run_if(in_game), place)
+            .chain()
+            .in_set(FrameSet::Camera),
+    );
 }
 
 fn setup(mut commands: Commands, spec: Res<MapSpec>) {
-    let focus = CameraFocus {
-        at: spec.size.as_vec2() / 2.0 + Vec2::new(0.5, 2.5),
-        height: 15.0,
-    };
+    let focus = home_focus(&spec);
     commands.insert_resource(focus);
     commands.spawn((
+        MainCamera,
+        IsDefaultUiCamera,
         Camera3d::default(),
         // The cheapest operator that keeps the models' own colours; the others bring lookup
         // tables into the download.
@@ -93,7 +108,7 @@ fn steer(
 
 fn place(
     focus: Res<CameraFocus>,
-    camera: Single<(&mut Transform, &mut Projection), With<Camera3d>>,
+    camera: Single<(&mut Transform, &mut Projection), With<MainCamera>>,
 ) {
     if !focus.is_changed() {
         return;

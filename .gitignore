@@ -8,6 +8,9 @@
 
 /out
 
+# saved game of a native run
+/save.json*
+
 # written by web/build.sh
 /web/pkg/
 /web/assets/

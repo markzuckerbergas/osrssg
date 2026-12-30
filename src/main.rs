@@ -1,4 +1,5 @@
 use bevy::{app::PluginGroupBuilder, asset::AssetMetaCheck, prelude::*, window::PresentMode};
+use osrssg::view::menu::Screen;
 
 mod bench;
 #[cfg(not(target_arch = "wasm32"))]
@@ -8,6 +9,7 @@ fn main() -> AppExit {
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(path) = shot::path_from_args() {
         let mut app = game(shot::engine());
+        app.insert_resource(Screen::Game);
         shot::plugin(&mut app, path);
         return app.run();
     }
@@ -27,6 +29,7 @@ fn main() -> AppExit {
         ..default()
     }));
     if let Some(units) = bench {
+        app.insert_resource(Screen::Game);
         bench::plugin(&mut app, units);
     }
     app.run()

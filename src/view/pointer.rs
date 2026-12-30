@@ -3,8 +3,9 @@
 use bevy::{picking::hover::HoverMap, prelude::*, window::PrimaryWindow};
 
 use super::{
-    camera::{CameraFocus, FORESHORTENING, SCREEN_DOWN, SCREEN_RIGHT},
+    camera::{CameraFocus, MainCamera, FORESHORTENING, SCREEN_DOWN, SCREEN_RIGHT},
     fog::Shade,
+    menu::{in_game, MenuAction, Session},
     FrameSet,
 };
 use crate::sim::{
@@ -34,7 +35,12 @@ pub enum HudAction {
     /// Select, or look at the character if it is already the selected one.
     PartyCard(u8),
     Minimap,
+    Menu(MenuAction),
 }
+
+/// The systems that read the mouse and the keys for the game.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Clicks;
 
 /// What the pointer is over, for hints and highlights.
 #[derive(Resource, Default, Clone, Copy, PartialEq, Debug)]
@@ -66,8 +72,14 @@ pub fn plugin(app: &mut App) {
         .add_systems(PostStartup, select_first)
         .add_systems(
             Update,
-            (look, press_keys, click_world, click_hud, drag_camera)
+            (
+                look,
+                (press_keys, click_world).chain().run_if(in_game),
+                click_hud,
+                drag_camera.run_if(in_game),
+            )
                 .chain()
+                .in_set(Clicks)
                 .in_set(FrameSet::Input),
         );
 }
@@ -92,7 +104,7 @@ fn hit_distance(ray: Ray3d, at: Vec3, half: Vec3) -> Option<f32> {
 
 fn look(
     window: Single<&Window, With<PrimaryWindow>>,
-    camera: Single<(&Camera, &GlobalTransform)>,
+    camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
     hover: Res<HoverMap>,
     nodes: Query<Option<&HudAction>, With<Node>>,
     things: Query<(
@@ -139,12 +151,8 @@ fn press_keys(
     keys: Res<ButtonInput<KeyCode>>,
     crew: Crew,
     mut focus: ResMut<CameraFocus>,
-    mut open: ResMut<OpenStation>,
     mut orders: MessageWriter<IssueOrder>,
 ) {
-    if keys.just_pressed(KeyCode::Escape) {
-        open.0 = None;
-    }
     for (key, index) in [(KeyCode::Digit1, 0), (KeyCode::Digit2, 1)] {
         if keys.just_pressed(key) {
             select_or_centre(&mut commands, &crew, &mut focus, index);
@@ -193,7 +201,7 @@ fn select_or_centre(commands: &mut Commands, crew: &Crew, focus: &mut CameraFocu
 fn click_world(
     mut commands: Commands,
     window: Single<&Window, With<PrimaryWindow>>,
-    camera: Single<(&Camera, &GlobalTransform)>,
+    camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
     buttons: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     hovered: Res<Hovered>,
@@ -282,6 +290,7 @@ fn click_hud(
     hovered: Res<Hovered>,
     crew: Crew,
     bags: Query<&Bag>,
+    mut session: ResMut<Session>,
     open: Res<OpenStation>,
     mut focus: ResMut<CameraFocus>,
     mut orders: MessageWriter<IssueOrder>,
@@ -296,6 +305,12 @@ fn click_hud(
     let order = match action {
         HudAction::PartyCard(index) => {
             select_or_centre(&mut commands, &crew, &mut focus, index);
+            None
+        }
+        HudAction::Menu(action) => {
+            if left {
+                session.wanted = Some(action);
+            }
             None
         }
         HudAction::Minimap => None, // handled where the map is drawn

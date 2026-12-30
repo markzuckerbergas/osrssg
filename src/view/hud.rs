@@ -4,6 +4,7 @@ use bevy::prelude::*;
 
 use super::{
     fog::Shade,
+    menu::MenuAction,
     pointer::{shown_character, Hovered, HudAction, OpenStation, Selected},
     FrameSet,
 };
@@ -18,17 +19,20 @@ use crate::sim::{
 };
 
 pub const PANEL: Color = Color::srgba(0.10, 0.09, 0.08, 0.86);
-const EDGE: Color = Color::srgb(0.36, 0.31, 0.24);
+pub const EDGE: Color = Color::srgb(0.36, 0.31, 0.24);
 const SLOT: Color = Color::srgb(0.19, 0.17, 0.15);
 const SLOT_HOVER: Color = Color::srgb(0.32, 0.28, 0.22);
-const INK: Color = Color::srgb(0.93, 0.90, 0.82);
-const FAINT: Color = Color::srgb(0.68, 0.64, 0.56);
-const GOLD: Color = Color::srgb(1.0, 0.84, 0.36);
+pub const INK: Color = Color::srgb(0.93, 0.90, 0.82);
+pub const FAINT: Color = Color::srgb(0.68, 0.64, 0.56);
+pub const GOLD: Color = Color::srgb(1.0, 0.84, 0.36);
 const GREEN: Color = Color::srgb(0.42, 0.74, 0.34);
 const WARNING: Color = Color::srgb(1.0, 0.62, 0.42);
 /// Seconds a refusal stays before hints return.
 const NOTICE_SECONDS: f32 = 3.0;
 
+/// Hidden while a menu is open.
+#[derive(Component)]
+pub struct HudRoot;
 #[derive(Component)]
 struct BankCount(ItemId);
 #[derive(Component)]
@@ -122,10 +126,18 @@ fn panel(node: Node) -> impl Bundle {
     })
 }
 
-fn framed(node: Node) -> impl Bundle {
+pub fn slot_colour() -> Color {
+    SLOT
+}
+
+pub fn framed(node: Node) -> impl Bundle {
     (
         Node {
-            padding: UiRect::all(px(8)),
+            padding: if node.padding == UiRect::DEFAULT {
+                UiRect::all(px(8))
+            } else {
+                node.padding
+            },
             border: UiRect::all(px(1)),
             border_radius: BorderRadius::all(px(6)),
             ..node
@@ -193,21 +205,37 @@ fn build(mut commands: Commands, assets: Res<AssetServer>) {
     let icons: Vec<Handle<Image>> = ItemId::ALL.iter().map(|i| load(i.def().file)).collect();
 
     commands
-        .spawn(panel(Node {
-            right: px(10),
-            top: px(10),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(3),
-            ..default()
-        }))
+        .spawn((
+            HudRoot,
+            panel(Node {
+                right: px(10),
+                top: px(10),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(3),
+                ..default()
+            }),
+        ))
         .with_children(|p| {
             p.spawn(text("Goals", 15.0, GOLD));
             p.spawn((GoalLine(0), text("", 13.0, INK)));
             p.spawn((GoalLine(1), text("", 13.0, INK)));
+            p.spawn((
+                HudAction::Menu(MenuAction::Menu),
+                Node {
+                    align_self: AlignSelf::FlexEnd,
+                    margin: UiRect::top(px(4)),
+                    padding: UiRect::axes(px(10), px(3)),
+                    border_radius: BorderRadius::all(px(4)),
+                    ..default()
+                },
+                BackgroundColor(SLOT),
+            ))
+            .with_child(text("Menu (Esc)", 13.0, INK));
         });
 
     commands
         .spawn((
+            HudRoot,
             Node {
                 position_type: PositionType::Absolute,
                 left: px(10),
@@ -287,13 +315,16 @@ fn build(mut commands: Commands, assets: Res<AssetServer>) {
         });
 
     commands
-        .spawn(panel(Node {
-            right: px(10),
-            bottom: px(10),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(6),
-            ..default()
-        }))
+        .spawn((
+            HudRoot,
+            panel(Node {
+                right: px(10),
+                bottom: px(10),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(6),
+                ..default()
+            }),
+        ))
         .with_children(|p| {
             p.spawn((PanelTitle, text("", 15.0, GOLD)));
             p.spawn((PanelStats, text("", 12.0, FAINT)));
@@ -355,6 +386,7 @@ fn build(mut commands: Commands, assets: Res<AssetServer>) {
 
     commands
         .spawn((
+            HudRoot,
             Node {
                 position_type: PositionType::Absolute,
                 // Between the minimap and the character panel.
@@ -381,6 +413,7 @@ fn build(mut commands: Commands, assets: Res<AssetServer>) {
 
     commands
         .spawn((
+            HudRoot,
             CraftPanel,
             // Above the numbers that float over the units.
             GlobalZIndex(1),
@@ -561,7 +594,7 @@ pub fn goals(m: &Milestones) -> [&'static str; 2] {
     } else if !m.had(ItemId::Logs) {
         "Cook: chop a tree for logs"
     } else if !m.had(ItemId::RawMeat) {
-        "Cook: beat a cow, in the pasture to the top right"
+        "Cook: beat a cow, right behind the house"
     } else if !m.had(ItemId::CookedMeat) {
         "Cook: cook the meat over logs at the fire"
     } else if !m.eaten {
@@ -718,6 +751,7 @@ fn hint(
             )),
             HudAction::PartyCard(_) => Some("Click to select, again to look there".into()),
             HudAction::Minimap => Some("Click to look there".into()),
+            HudAction::Menu(_) => Some("Pause, how to play, new game".into()),
         };
     }
     let thing = hovered.thing?;
