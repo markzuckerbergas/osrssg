@@ -11,7 +11,7 @@ use super::{
     FrameSet,
 };
 use crate::sim::{
-    defs::{ItemId, ResourceKind, VisualId},
+    defs::{ItemId, ItemUse, ResourceKind, VisualId},
     units::{Activity, Character, Held, Mover, PickBox},
     Feedback,
 };
@@ -24,16 +24,20 @@ const SWING_CLIP: f32 = 1.2;
 /// Ground covered per second by the walking clips at normal speed.
 const CHARACTER_STRIDE: f32 = 2.0;
 const COW_STRIDE: f32 = 1.0;
+const WOLF_STRIDE: f32 = 2.0;
 
 fn model(visual: VisualId) -> &'static str {
     match visual {
         VisualId::Character(0) => "character_a",
         VisualId::Character(_) => "character_b",
         VisualId::Cow => "cow",
+        VisualId::Wolf => "wolf",
         VisualId::Tree => "tree",
         VisualId::Stump => "tree_stump",
         VisualId::RockCopper => "rock_copper",
         VisualId::RockTin => "rock_tin",
+        VisualId::RockIron => "rock_iron",
+        VisualId::RockCoal => "rock_coal",
         VisualId::RockDepleted => "rock_depleted",
         VisualId::House => "bank_house",
         VisualId::Furnace => "furnace",
@@ -48,6 +52,9 @@ fn held_model(item: ItemId) -> Option<&'static str> {
         ItemId::Hatchet => Some("hatchet_held"),
         ItemId::Pickaxe => Some("pickaxe_held"),
         ItemId::BronzeSword => Some("bronze_sword_held"),
+        ItemId::IronHatchet => Some("iron_hatchet_held"),
+        ItemId::IronPickaxe => Some("iron_pickaxe_held"),
+        ItemId::IronSword => Some("iron_sword_held"),
         _ => None,
     }
 }
@@ -58,10 +65,13 @@ pub fn all_models() -> Vec<&'static str> {
         VisualId::Character(0),
         VisualId::Character(1),
         VisualId::Cow,
+        VisualId::Wolf,
         VisualId::Tree,
         VisualId::Stump,
         VisualId::RockCopper,
         VisualId::RockTin,
+        VisualId::RockIron,
+        VisualId::RockCoal,
         VisualId::RockDepleted,
         VisualId::House,
         VisualId::Furnace,
@@ -318,10 +328,13 @@ fn animate(
         if hurt && (now < rig.once_until || !matches!(activity, Activity::Idle | Activity::Fight)) {
             continue;
         }
-        let (clip, seconds) = match (hurt, visual, held.0) {
+        let weapon = held
+            .0
+            .is_some_and(|item| matches!(item.def().usage, ItemUse::Weapon { .. }));
+        let (clip, seconds) = match (hurt, visual, weapon) {
             (true, ..) => ("Hurt", 0.3),
-            (_, VisualId::Cow, _) => ("Attack", 0.7),
-            (_, _, Some(ItemId::BronzeSword)) => ("Slash", 0.6),
+            (_, VisualId::Cow | VisualId::Wolf, _) => ("Attack", 0.7),
+            (_, _, true) => ("Slash", 0.6),
             _ => ("Punch", 0.6),
         };
         rig.playing = None;
@@ -330,12 +343,17 @@ fn animate(
     }
 
     for (mut rig, activity, _, visual) in &mut units {
-        let is_cow = *visual == VisualId::Cow;
         let swing = |kind: ResourceKind| SWING_CLIP * 20.0 / kind.def().swing_ticks as f32;
         let (clip, speed, repeat) = match activity {
             Activity::Idle | Activity::Fight => ("Idle", 1.0, true),
-            Activity::Walk if is_cow => ("Walk", 1.0 / COW_STRIDE, true),
-            Activity::Walk => ("Walk", 2.5 / CHARACTER_STRIDE, true),
+            Activity::Walk => {
+                let speed = match visual {
+                    VisualId::Cow => 1.0 / COW_STRIDE,
+                    VisualId::Wolf => 2.2 / WOLF_STRIDE,
+                    _ => 2.5 / CHARACTER_STRIDE,
+                };
+                ("Walk", speed, true)
+            }
             Activity::Chop => ("Chop", swing(ResourceKind::Tree), true),
             Activity::Mine => ("Mine", swing(ResourceKind::CopperRock), true),
             Activity::Work => ("Work", 1.0, true),
@@ -457,11 +475,12 @@ mod tests {
             "Idle", "Walk", "Chop", "Mine", "Work", "Punch", "Slash", "Eat", "Hurt", "Die",
             "hand_r",
         ];
-        let cow: &[&str] = &["Idle", "Walk", "Attack", "Hurt", "Die"];
+        let animal: &[&str] = &["Idle", "Walk", "Attack", "Hurt", "Die"];
         for (name, wanted) in [
             ("character_a", character),
             ("character_b", character),
-            ("cow", cow),
+            ("cow", animal),
+            ("wolf", animal),
         ] {
             let file =
                 std::fs::read(std::path::Path::new("assets").join(model_path(name))).unwrap();

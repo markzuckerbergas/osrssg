@@ -46,6 +46,7 @@ pub fn plugin(app: &mut App, units: u32) {
         size: IVec2::splat(96),
         trees: 300,
         rocks_per_kind: 40,
+        wolves: 0,
         ..default()
     })
     .insert_resource(Bench {

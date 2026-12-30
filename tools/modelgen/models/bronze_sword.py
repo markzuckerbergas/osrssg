@@ -94,3 +94,28 @@ def build_held():
         strikes=STRIKES,
         ground_name="bronze_sword",
     )
+
+
+@register("iron_sword", kind="item")
+def build_iron():
+    return kit.ground(
+        kit.recast(upright(), kit.IRON),
+        GRIP_Y,
+        HELD_SCALE,
+        notes="lying flat; the weapon made at the anvil. In a hand use iron_sword_held.glb, or this file with attach.grip and held_scale.",
+        strikes=STRIKES,
+        icon_pitch=62.0,
+        yaw=GROUND_YAW,
+    )
+
+
+@register("iron_sword_held", kind="item")
+def build_iron_held():
+    return kit.held(
+        kit.recast(upright(), kit.IRON),
+        GRIP_Y,
+        HELD_SCALE,
+        notes="in-hand sword: origin at the middle of the grip, blade along +Y with the tip at the top; double-edged, the edges face +Z (the leading edge) and -Z, the flats face +X and -X, the cross-guard runs along Z",
+        strikes=STRIKES,
+        ground_name="iron_sword",
+    )

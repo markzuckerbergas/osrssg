@@ -4,13 +4,13 @@ use bevy::prelude::*;
 
 use super::{
     fog::Shade,
-    pointer::{shown_character, Hovered, HudAction, Selected},
+    pointer::{shown_character, Hovered, HudAction, OpenStation, Selected},
     FrameSet,
 };
 use crate::sim::{
     combat::{stats, Vitals},
-    defs::{ItemId, ItemUse, UnitKind, CHARACTER_NAMES},
-    items::{Bag, Bank, GroundItem, BAG_SLOTS},
+    defs::{ItemId, ItemUse, RecipeId, UnitKind, CHARACTER_NAMES},
+    items::{sets, Bag, Bank, GroundItem, BAG_SLOTS},
     skills::{Skill, Skills},
     units::{Activity, Character},
     world::{Building, ResourceNode},
@@ -53,6 +53,13 @@ struct PanelTitle;
 struct PanelStats;
 #[derive(Component)]
 struct StatusLine;
+#[derive(Component)]
+struct CraftPanel;
+#[derive(Component)]
+struct CraftTitle;
+/// What stands in the way of a recipe, or how many can be made.
+#[derive(Component)]
+struct RecipeState(RecipeId);
 
 #[derive(Resource)]
 struct Icons(Vec<Handle<Image>>);
@@ -85,6 +92,7 @@ pub fn plugin(app: &mut App) {
                 show_goals,
                 show_party,
                 show_character,
+                show_recipes,
                 hear_refusals,
                 show_status,
                 highlight_buttons,
@@ -106,10 +114,17 @@ pub fn text(content: impl Into<String>, size: f32, color: Color) -> impl Bundle 
     )
 }
 
+/// A panel fixed to the window.
 fn panel(node: Node) -> impl Bundle {
+    framed(Node {
+        position_type: PositionType::Absolute,
+        ..node
+    })
+}
+
+fn framed(node: Node) -> impl Bundle {
     (
         Node {
-            position_type: PositionType::Absolute,
             padding: UiRect::all(px(8)),
             border: UiRect::all(px(1)),
             border_radius: BorderRadius::all(px(6)),
@@ -179,35 +194,6 @@ fn build(mut commands: Commands, assets: Res<AssetServer>) {
 
     commands
         .spawn(panel(Node {
-            left: px(10),
-            top: px(10),
-            column_gap: px(4),
-            align_items: AlignItems::Center,
-            ..default()
-        }))
-        .with_children(|p| {
-            p.spawn(text("Bank", 15.0, GOLD));
-            p.spawn((BankEmpty, text("empty", 13.0, FAINT)));
-            for item in ItemId::ALL {
-                p.spawn(slot(40.0, HudAction::BankItem(item)))
-                    .with_children(|p| {
-                        p.spawn(icon(icons[item as usize].clone(), 32.0));
-                        p.spawn((
-                            BankCount(item),
-                            text("", 12.0, INK),
-                            Node {
-                                position_type: PositionType::Absolute,
-                                right: px(3),
-                                bottom: px(1),
-                                ..default()
-                            },
-                        ));
-                    });
-            }
-        });
-
-    commands
-        .spawn(panel(Node {
             right: px(10),
             top: px(10),
             flex_direction: FlexDirection::Column,
@@ -225,20 +211,49 @@ fn build(mut commands: Commands, assets: Res<AssetServer>) {
             Node {
                 position_type: PositionType::Absolute,
                 left: px(10),
-                top: px(80),
+                top: px(10),
                 flex_direction: FlexDirection::Column,
+                align_items: AlignItems::FlexStart,
                 row_gap: px(6),
                 ..default()
             },
             Pickable::IGNORE,
         ))
         .with_children(|p| {
+            p.spawn(framed(Node {
+                max_width: px(560),
+                flex_wrap: FlexWrap::Wrap,
+                row_gap: px(4),
+                column_gap: px(4),
+                align_items: AlignItems::Center,
+                ..default()
+            }))
+            .with_children(|p| {
+                p.spawn(text("Bank", 15.0, GOLD));
+                p.spawn((BankEmpty, text("empty", 13.0, FAINT)));
+                for item in ItemId::ALL {
+                    p.spawn(slot(40.0, HudAction::BankItem(item)))
+                        .with_children(|p| {
+                            p.spawn(icon(icons[item as usize].clone(), 32.0));
+                            p.spawn((
+                                BankCount(item),
+                                text("", 12.0, INK),
+                                Node {
+                                    position_type: PositionType::Absolute,
+                                    right: px(3),
+                                    bottom: px(1),
+                                    ..default()
+                                },
+                            ));
+                        });
+                }
+            });
             for index in 0..CHARACTER_NAMES.len() as u8 {
                 p.spawn((
                     HudAction::PartyCard(index),
                     CardFrame(index),
                     Node {
-                        width: px(190),
+                        width: px(204),
                         padding: UiRect::all(px(6)),
                         column_gap: px(8),
                         align_items: AlignItems::Center,
@@ -364,6 +379,64 @@ fn build(mut commands: Commands, assets: Res<AssetServer>) {
             .with_child((StatusLine, text("", 14.0, INK)));
         });
 
+    commands
+        .spawn((
+            CraftPanel,
+            // Above the numbers that float over the units.
+            GlobalZIndex(1),
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(196),
+                right: px(412),
+                bottom: px(52),
+                justify_content: JustifyContent::Center,
+                display: Display::None,
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .with_children(|p| {
+            p.spawn(framed(Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: px(4),
+                ..default()
+            }))
+            .with_children(|p| {
+                p.spawn((CraftTitle, text("", 15.0, GOLD)));
+                for recipe in RecipeId::ALL {
+                    let def = recipe.def();
+                    p.spawn((
+                        HudAction::Recipe(recipe),
+                        Node {
+                            width: px(370),
+                            padding: UiRect::axes(px(6), px(4)),
+                            column_gap: px(8),
+                            align_items: AlignItems::Center,
+                            border_radius: BorderRadius::all(px(4)),
+                            ..default()
+                        },
+                        BackgroundColor(SLOT),
+                    ))
+                    .with_children(|p| {
+                        p.spawn(icon(icons[def.output as usize].clone(), 36.0));
+                        p.spawn((
+                            Node {
+                                flex_direction: FlexDirection::Column,
+                                row_gap: px(2),
+                                ..default()
+                            },
+                            Pickable::IGNORE,
+                        ))
+                        .with_children(|p| {
+                            let name = def.output.def().name;
+                            p.spawn(text(format!("{name}: {}", def.needs), 13.0, INK));
+                            p.spawn((RecipeState(recipe), text("", 12.0, FAINT)));
+                        });
+                    });
+                }
+            });
+        });
+
     commands.insert_resource(Icons(icons));
 }
 
@@ -402,6 +475,64 @@ fn show_bank(
     empty.display = shown(ItemId::ALL.iter().all(|i| bank.count(*i) == 0));
 }
 
+fn show_recipes(
+    open: Res<OpenStation>,
+    bank: Res<Bank>,
+    buildings: Query<&Building>,
+    crew: Query<(Entity, &Character, Has<Selected>)>,
+    characters: Query<(&Bag, &Skills)>,
+    panel: Single<&mut Node, With<CraftPanel>>,
+    mut title: Single<&mut Text, (With<CraftTitle>, Without<RecipeState>)>,
+    mut rows: Query<(&HudAction, &mut Node), Without<CraftPanel>>,
+    mut states: Query<(&RecipeState, &mut Text, &mut TextColor)>,
+) {
+    let station = open.0.and_then(|e| buildings.get(e).ok());
+    if let (None, Display::None) = (station, panel.display) {
+        return;
+    }
+    let mut panel = panel.into_inner();
+    let Some(def) = station.map(|b| b.kind.def()) else {
+        panel.display = Display::None;
+        return;
+    };
+    if panel.display != Display::Flex {
+        panel.display = Display::Flex;
+    }
+    let shown = shown_character(crew.iter().map(|(e, c, s)| (e, *c, s)));
+    let Some((bag, skills)) = shown.and_then(|e| characters.get(e).ok()) else {
+        return;
+    };
+    set(&mut title, format!("{}: what to make?", def.name));
+    for (action, mut node) in &mut rows {
+        if let HudAction::Recipe(recipe) = action {
+            let display = if def.recipes.contains(recipe) {
+                Display::Flex
+            } else {
+                Display::None
+            };
+            if node.display != display {
+                node.display = display;
+            }
+        }
+    }
+    for (state, mut text, mut color) in &mut states {
+        let recipe = state.0.def();
+        let possible = sets(recipe.inputs, |i| bag.count(i) + bank.count(i));
+        let level = skills.level(recipe.skill);
+        let (line, tint) = if level < recipe.min_level {
+            let skill = recipe.skill.name();
+            let wanted = recipe.min_level;
+            (format!("needs {skill} {wanted}, now {level}"), WARNING)
+        } else if possible == 0 {
+            ("not enough material".into(), FAINT)
+        } else {
+            (format!("enough for {possible}"), GREEN)
+        };
+        set(&mut text, line);
+        color.set_if_neq(TextColor(tint));
+    }
+}
+
 /// The next step of each of the two ways through the game.
 pub fn goals(m: &Milestones) -> [&'static str; 2] {
     let smith = if !m.had(ItemId::Pickaxe) {
@@ -414,8 +545,16 @@ pub fn goals(m: &Milestones) -> [&'static str; 2] {
         "Smith: smelt copper and tin in the furnace"
     } else if !m.had(ItemId::BronzeSword) {
         "Smith: make a sword from 2 bars at the anvil"
+    } else if !m.had(ItemId::Coal) {
+        "Smith: find coal far from home (Mining 5)"
+    } else if !m.had(ItemId::IronOre) {
+        "Smith: mine iron from a red rock (Mining 7)"
+    } else if !m.had(ItemId::IronBar) {
+        "Smith: smelt iron and coal (Smithing 5)"
+    } else if !m.had(ItemId::IronSword) {
+        "Smith: sword from 3 iron bars (Smithing 7)"
     } else {
-        "Smith: done, you have a bronze sword!"
+        "Smith: done, you have an iron sword!"
     };
     let cook = if !m.had(ItemId::Hatchet) {
         "Cook: pick up the hatchet near the house"
@@ -517,16 +656,24 @@ fn hear_refusals(
     mut notice: ResMut<Notice>,
 ) {
     for feedback in heard.read() {
-        let Feedback::Refused { unit, why } = *feedback else {
-            continue;
+        let (unit, why) = match *feedback {
+            Feedback::Refused { unit, why } => (unit, Some(why)),
+            Feedback::Hunted { unit } => (unit, None),
+            _ => continue,
         };
         let Ok(character) = crew.get(unit) else {
             continue;
         };
         let name = CHARACTER_NAMES[character.index as usize];
+        let Some(why) = why else {
+            notice.text = format!("A wolf is after {name}!");
+            notice.until = time.elapsed_secs() + NOTICE_SECONDS;
+            continue;
+        };
         notice.text = match why {
-            Refusal::NeedsTool(tool) => {
-                format!("{name} needs a {} for that", tool.def().name.to_lowercase())
+            Refusal::NeedsTool(tool) => format!("{name} needs a {} for that", tool.name()),
+            Refusal::NeedsLevel(skill, level) => {
+                format!("{name} needs {} level {level} for that", skill.name())
             }
             Refusal::NeedsInputs(recipe) => format!(
                 "{name} needs {}, in the bag or the bank",
@@ -565,6 +712,10 @@ fn hint(
                 };
                 Some(format!("{}: {eat}right-click to bank", def.name))
             }
+            HudAction::Recipe(recipe) => Some(format!(
+                "Click to {}, right-click to make all you can",
+                recipe.def().verb
+            )),
             HudAction::PartyCard(_) => Some("Click to select, again to look there".into()),
             HudAction::Minimap => Some("Click to look there".into()),
         };
@@ -578,26 +729,39 @@ fn hint(
         return Some(if node.remaining == 0 {
             format!("{}: used up, it will grow back", def.name)
         } else {
-            let tool = def.tool.def().name.to_lowercase();
-            format!("{}: right-click to gather (needs a {tool})", def.name)
+            let level = match def.min_level {
+                1 => String::new(),
+                level => format!(" and {} {level}", def.skill.name()),
+            };
+            let tool = def.tool.name();
+            format!(
+                "{}: right-click to gather (needs a {tool}{level})",
+                def.name
+            )
         });
     }
     if let Ok(building) = buildings.get(thing) {
         let def = building.kind.def();
-        return Some(match def.recipe.map(|r| r.def()) {
-            Some(r) => format!("{}: right-click to {} ({})", def.name, r.verb, r.needs),
-            None => format!("{}: right-click to store materials", def.name),
+        return Some(match def.recipes {
+            [only] => {
+                let r = only.def();
+                format!("{}: right-click to {} ({})", def.name, r.verb, r.needs)
+            }
+            [_, ..] => format!("{}: right-click to choose what to make", def.name),
+            [] => format!("{}: right-click to store materials", def.name),
         });
     }
     if let Ok(item) = items.get(thing) {
         return Some(format!("{}: right-click to pick up", item.item.def().name));
     }
-    let (_, character, vitals) = units.get(thing).ok()?;
+    let (kind, character, vitals) = units.get(thing).ok()?;
     Some(match character {
         Some(c) => format!("{}: click to select", CHARACTER_NAMES[c.index as usize]),
         None => format!(
-            "Cow, {}/{} health: right-click to attack",
-            vitals.hp, vitals.max_hp
+            "{}, {}/{} health: right-click to attack",
+            kind.def().name,
+            vitals.hp,
+            vitals.max_hp
         ),
     })
 }
@@ -683,6 +847,10 @@ mod tests {
             ItemId::BronzeBar,
             ItemId::CookedMeat,
             ItemId::BronzeSword,
+            ItemId::Coal,
+            ItemId::IronOre,
+            ItemId::IronBar,
+            ItemId::IronSword,
         ] {
             m.note(item);
             let now = goals(&m);

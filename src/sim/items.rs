@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 
-use super::defs::{ItemId, ItemUse};
+use super::defs::{ItemId, ItemUse, ToolKind};
 
 pub const BAG_SLOTS: usize = 20;
 
@@ -58,6 +58,16 @@ impl Bag {
         removed
     }
 
+    /// The best tool of a kind carried, and its bonus.
+    pub fn tool(&self, wanted: ToolKind) -> Option<(ItemId, u32)> {
+        self.items()
+            .filter_map(|item| match item.def().usage {
+                ItemUse::Tool { kind, bonus } if kind == wanted => Some((item, bonus)),
+                _ => None,
+            })
+            .max_by_key(|(_, bonus)| *bonus)
+    }
+
     /// The strongest weapon carried. Carrying is enough to use it.
     pub fn weapon(&self) -> Option<ItemId> {
         self.items()
@@ -106,15 +116,17 @@ impl Bank {
         moved
     }
 
-    /// Swaps the bag's contents for as many whole sets of `inputs` as exist and fit. Items marked
-    /// `keep` stay in the bag. Returns the number of sets.
-    pub fn exchange_for(&mut self, bag: &mut Bag, inputs: &[(ItemId, u32)]) -> u32 {
+    /// Swaps the bag's contents for as many whole sets of `inputs` as exist and fit, but at most
+    /// `limit`. Items marked `keep` stay in the bag. Returns the number of sets.
+    pub fn exchange_for(&mut self, bag: &mut Bag, inputs: &[(ItemId, u32)], limit: u32) -> u32 {
         self.store_all(bag);
         for (item, _) in inputs {
             self.store(bag, *item, u32::MAX);
         }
         let per_set: u32 = inputs.iter().map(|(_, n)| n).sum();
-        let sets = sets(inputs, |item| self.count(item)).min(bag.free() / per_set);
+        let sets = sets(inputs, |item| self.count(item))
+            .min(bag.free() / per_set)
+            .min(limit);
         for (item, n) in inputs {
             self.take(bag, *item, n * sets);
         }
@@ -162,6 +174,18 @@ mod tests {
     }
 
     #[test]
+    fn the_better_tool_is_used() {
+        let mut bag = bag_of(&[(ItemId::IronPickaxe, 1), (ItemId::Pickaxe, 1)]);
+        assert_eq!(
+            bag.tool(ToolKind::Pickaxe),
+            Some((ItemId::IronPickaxe, 150))
+        );
+        bag.remove(ItemId::IronPickaxe, 1);
+        assert_eq!(bag.tool(ToolKind::Pickaxe), Some((ItemId::Pickaxe, 0)));
+        assert_eq!(bag.tool(ToolKind::Hatchet), None);
+    }
+
+    #[test]
     fn storing_everything_keeps_tools_weapons_and_meals() {
         let mut bank = Bank::default();
         let mut bag = bag_of(&[
@@ -191,10 +215,12 @@ mod tests {
         bank.store(&mut bag_of(&[(ItemId::Logs, 20)]), ItemId::Logs, 20);
         let mut bag = bag_of(&[(ItemId::Hatchet, 1), (ItemId::RawMeat, 13)]);
         // 19 slots are left beside the hatchet: 9 sets of 2.
-        assert_eq!(bank.exchange_for(&mut bag, &inputs), 9);
+        assert_eq!(bank.exchange_for(&mut bag, &inputs, u32::MAX), 9);
         assert_eq!(bag.count(ItemId::RawMeat), 9);
         assert_eq!(bag.count(ItemId::Logs), 9);
         assert_eq!(bank.count(ItemId::RawMeat), 4);
         assert_eq!(bank.count(ItemId::Logs), 11);
+        assert_eq!(bank.exchange_for(&mut bag, &inputs, 2), 2);
+        assert_eq!(bag.count(ItemId::Logs), 2);
     }
 }

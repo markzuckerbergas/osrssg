@@ -6,11 +6,12 @@ You control two characters, Emilio and José. Each has its own bag, health and s
 
 ## 🎮 The game
 
-- **Smith**: pick up the pickaxe, mine copper and tin, smelt them into bars in the furnace, and make a bronze sword at the anvil.
+- **Smith**: pick up the pickaxe, mine copper and tin, smelt them into bars in the furnace, and make a bronze sword at the anvil. With more practice, fetch iron and coal from far away and forge an iron sword, hatchet and pickaxe.
 - **Cook**: pick up the hatchet, chop trees for logs, beat a cow for meat, and cook it over the logs at the fire. A meal restores health; a beginner burns some.
-- **Tools**: trees need the hatchet, rocks need the pickaxe. There is one of each, and they can change hands through the bank.
+- **Tools**: trees need a hatchet, rocks need a pickaxe. The map starts with one of each, in bronze, and they can change hands through the bank. Iron ones gather more often; the best tool and weapon in the bag are used by themselves.
+- **The far fields**: copper and tin lie around the house. Coal (Mining 5) and iron (Mining 7) grow only in three fields far out, and a pack of wolves lives in each.
 - **Skills**: Woodcutting, Mining, Smithing, Cooking, Attack, Strength and Defence, up to level 40. A higher level gathers more often, works faster, burns less and hits harder.
-- **Combat**: a swing first rolls whether it lands (Attack against Defence) and then for how much (Strength and weapon). Cows hit back. A character at 0 health gets up again after ten seconds and keeps its bag.
+- **Combat**: a swing first rolls whether it lands (Attack against Defence) and then for how much (Strength and weapon). Cows hit back; wolves attack whoever comes close and give up when they are led too far from home. A gatherer that is attacked defends itself and then goes back to work. A character at 0 health wakes up in front of the house after ten seconds and keeps its bag.
 - **Exploring**: the map starts black. Characters and buildings see a few tiles around them, and what they have seen stays on the map. Where nobody looks at the moment it is grey: trees and rocks show as they were last seen, and animals are hidden.
 - **Helpers**: a full gatherer walks to the bank and returns by itself, moves on when a tree or rock is used up, a station fetches its materials from the bank, and a badly hurt character eats a meal from the bag.
 
@@ -59,6 +60,7 @@ cargo run -- --shot out.png   # runs 120 frames, saves a 1280x720 PNG, exits
 | `Space` / wheel / `M` | look at the selected character / zoom / hide the minimap |
 | Bag: left / right-click | eat / put all of that kind into the bank |
 | Bank: left / right-click | fetch one / as many as fit |
+| Furnace and anvil: right-click | open the list of things to make; there, left / right-click makes one / as many as possible |
 
 ## 📁 Project Structure
 
@@ -70,7 +72,7 @@ src/
 ├── sim/            # the game without a window; knows nothing about view/
 │   ├── mod.rs      # sim_plugin: the systems and their order, Feedback, Milestones
 │   ├── defs.rs     # every number and name: items, nodes, recipes, buildings, units
-│   ├── world.rs    # the map: what stands where, regrowth, the herd
+│   ├── world.rs    # the map: what stands where, regrowth, herds and packs
 │   ├── grid.rs     # blocked cells, who holds which cell
 │   ├── nav.rs      # path search, spreading a group over cells
 │   ├── units.rs    # tile movement
@@ -192,6 +194,7 @@ Sizes in bytes, frame times in headless Chrome on an Apple M4 Pro (median / 95th
 | Skeleton (51ca7fc) | 24,034,760 | 7,699,996 | - | - |
 | The game loop | 20,918,535 | 6,517,902 | 1.5 / 2.0 ms | 4.9 / 5.3 ms |
 | Exploration and fog | 20,960,614 | 6,536,607 | 2.0 / 2.5 ms | 5.6 / 6.0 ms |
+| Iron, coal and wolves | 21,002,281 | 6,550,174 | 2.1 / 2.7 ms | 5.6 / 6.2 ms |
 
 ### Deployment
 
@@ -207,7 +210,7 @@ CI builds the web bundle and prints its size. It uploads and deploys nothing. Th
 ## 🎯 Ideas for later
 
 - Building construction, more metals and armour
-- Enemies that attack
+- More kinds of enemies, and better places to find
 - Saving the game
 - Touch controls
 

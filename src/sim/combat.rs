@@ -8,16 +8,16 @@ use bevy::prelude::*;
 use rand::RngExt;
 
 use super::{
-    defs::{ItemId, ItemUse, UnitKind},
+    defs::{ItemId, ItemUse, ResourceKind, UnitKind},
     grid::{cell_centre, Grid},
     items::Bag,
-    nav::NavGoal,
-    orders::UnitOrder,
+    nav::{assign_destinations, NavGoal},
+    orders::{AfterFight, GatherPhase, UnitOrder},
     skills::{Skill, Skills},
-    units::{Mover, Reach, SimOrder, Tile},
+    units::{Footprint, Mover, Reach, SimOrder, Tile},
     vision::Vision,
     work::award,
-    world::{spawn_ground_item, Roam, SimRng},
+    world::{spawn_ground_item, House, Roam, SimRng},
     Feedback, Milestones, Refusal, SimTick,
 };
 
@@ -27,6 +27,8 @@ const XP_PER_SWING_TAKEN: u32 = 6;
 const BITE_TICKS: u64 = 30;
 /// How far a hunter looks for the next animal.
 const HUNT_RADIUS: i32 = 10;
+/// How often wild animals look for somebody to attack.
+const PROWL_TICKS: u64 = 10;
 
 #[derive(Component, Clone, Copy, PartialEq, Debug)]
 pub struct Vitals {
@@ -106,6 +108,49 @@ pub fn eat(
     Ok(vitals.hp - before)
 }
 
+/// Wild animals go for the nearest character that comes close to them and to their home.
+pub fn prowl(
+    order: Res<SimOrder>,
+    tick: Res<SimTick>,
+    mut units: Query<(&Tile, &UnitKind, &mut UnitOrder, &mut Mover, Option<&Roam>)>,
+    mut feedback: MessageWriter<Feedback>,
+    mut prey: Local<Vec<(Entity, IVec2)>>,
+) {
+    if !tick.0.is_multiple_of(PROWL_TICKS) {
+        return;
+    }
+    prey.clear();
+    prey.extend(order.0.iter().filter_map(|&e| {
+        let (tile, kind, current, ..) = units.get(e).ok()?;
+        let awake = !matches!(current, UnitOrder::Downed { .. });
+        (*kind == UnitKind::Character && awake).then_some((e, tile.0))
+    }));
+    for &unit in &order.0 {
+        let Ok((tile, kind, mut current, mut mover, Some(roam))) = units.get_mut(unit) else {
+            continue;
+        };
+        let def = kind.def();
+        if def.aggro == 0 || !matches!(*current, UnitOrder::Idle | UnitOrder::Move { .. }) {
+            continue;
+        }
+        let within = |a: IVec2, b: IVec2, d| (a - b).abs().max_element() <= d;
+        let nearest = prey
+            .iter()
+            .filter(|(_, at)| within(*at, tile.0, def.aggro) && within(*at, roam.home, def.leash))
+            .min_by_key(|(_, at)| (*at - tile.0).length_squared());
+        if let Some(&(target, last_cell)) = nearest {
+            *current = UnitOrder::Attack {
+                target,
+                last_cell,
+                engaged: false,
+                after: AfterFight::Rest,
+            };
+            mover.halt();
+            feedback.write(Feedback::Hunted { unit: target });
+        }
+    }
+}
+
 type Fighter<'a> = (
     &'a mut Tile,
     &'a UnitKind,
@@ -125,13 +170,14 @@ pub fn fight(
     mut rng: ResMut<SimRng>,
     mut units: Query<Fighter>,
     vision: Res<Vision>,
+    house: Single<&Footprint, With<House>>,
     mut milestones: ResMut<Milestones>,
     mut feedback: MessageWriter<Feedback>,
     mut commands: Commands,
 ) {
     let tick = tick.0;
     for &unit in &order.0 {
-        let Ok((tile, kind, mut current, mover, mut vitals, mut bag, skills, roam)) =
+        let Ok((mut tile, kind, mut current, mut mover, mut vitals, mut bag, skills, roam)) =
             units.get_mut(unit)
         else {
             continue;
@@ -143,6 +189,16 @@ pub fn fight(
                 if kind == UnitKind::Character {
                     vitals.hp = vitals.max_hp / 2;
                     *current = UnitOrder::Idle;
+                    // It wakes up in front of the house, not where the danger still is.
+                    let door = house.min + IVec2::new(house.size.x / 2, house.size.y);
+                    if let Some(&(_, to)) =
+                        assign_destinations(&grid, door, &[(unit, here)]).first()
+                    {
+                        grid.release(here, unit);
+                        grid.claim(to, unit);
+                        tile.0 = to;
+                        mover.place(to);
+                    }
                 } else {
                     grid.release(here, unit);
                     commands.entity(unit).try_despawn();
@@ -177,35 +233,45 @@ pub fn fight(
             target,
             last_cell,
             engaged,
+            after,
         } = *current
         else {
             continue;
         };
         let (accuracy, _, hardest) = stats(kind, skills.as_deref(), &bag);
         let bag_full = bag.free() == 0;
-        let strayed = roam.is_some_and(|roam| (here - roam.home).abs().max_element() > def.leash);
+        // One that is being hit stands its ground, wherever it is.
+        let home = roam.map(|roam| roam.home);
+        let strayed =
+            !engaged && home.is_some_and(|home| (here - home).abs().max_element() > def.leash);
 
         let their_cell = units.get(target).ok().and_then(|(tile, _, order, ..)| {
             (!matches!(order, UnitOrder::Downed { .. })).then_some(tile.0)
         });
         let Some(their_cell) = their_cell.filter(|_| !strayed) else {
-            // Won, or lost sight of it. A character goes on hunting; an animal calms down.
-            let next = (kind == UnitKind::Character && !bag_full)
-                .then(|| nearest_prey(&order, &units, &vision, last_cell))
-                .flatten();
+            // Won, or lost sight of it.
+            let next = match after {
+                AfterFight::Hunt(prey) if !bag_full => nearest_prey(
+                    &order, &units, &vision, prey, last_cell,
+                )
+                .map(|(target, last_cell)| UnitOrder::Attack {
+                    target,
+                    last_cell,
+                    engaged: false,
+                    after,
+                }),
+                AfterFight::Gather { node, kind } => Some(back_to_work(node, kind)),
+                _ => home.and_then(|home| {
+                    let free = assign_destinations(&grid, home, &[(unit, here)]);
+                    free.first().map(|(_, to)| UnitOrder::Move { to: *to })
+                }),
+            };
             let Ok((_, _, mut current, mut mover, ..)) = units.get_mut(unit) else {
                 continue;
             };
             mover.halt();
-            *current = match next {
-                Some((target, last_cell)) => UnitOrder::Attack {
-                    target,
-                    last_cell,
-                    engaged: false,
-                },
-                None => UnitOrder::Idle,
-            };
-            if kind == UnitKind::Character && bag_full {
+            *current = next.unwrap_or_default();
+            if matches!(after, AfterFight::Hunt(_)) && bag_full {
                 feedback.write(Feedback::Refused {
                     unit,
                     why: Refusal::BagFull,
@@ -225,8 +291,11 @@ pub fn fight(
             let reach = mover.go(here, goal);
             if reach == Reach::Failed {
                 mover.halt();
-                *current = UnitOrder::Idle;
-                if kind == UnitKind::Character {
+                *current = match after {
+                    AfterFight::Gather { node, kind } => back_to_work(node, kind),
+                    _ => UnitOrder::Idle,
+                };
+                if matches!(after, AfterFight::Hunt(_)) {
                     feedback.write(Feedback::Refused {
                         unit,
                         why: Refusal::NoWay,
@@ -243,6 +312,7 @@ pub fn fight(
                     target,
                     last_cell: their_cell,
                     engaged: here_now,
+                    after,
                 };
             }
             if here_now && !engaged {
@@ -318,18 +388,41 @@ pub fn fight(
                     spawn_ground_item(&mut commands, item, left, their_cell);
                 }
             }
-        } else if matches!(*their_order, UnitOrder::Idle)
-            || (*their_kind != UnitKind::Character
-                && !matches!(*their_order, UnitOrder::Attack { .. }))
-        {
-            // Animals always fight back, characters only when they have nothing else to do.
-            *their_order = UnitOrder::Attack {
-                target: unit,
-                last_cell: here,
-                engaged: false,
+        } else {
+            // Animals always fight back. Characters do so when resting or gathering; on any
+            // other errand the player knows better.
+            let after = match (*their_kind, &*their_order) {
+                (_, UnitOrder::Attack { .. }) => None,
+                (UnitKind::Character, UnitOrder::Gather { node, kind, .. }) => {
+                    Some(AfterFight::Gather {
+                        node: *node,
+                        kind: *kind,
+                    })
+                }
+                (UnitKind::Character, UnitOrder::Idle) => Some(AfterFight::Rest),
+                (UnitKind::Character, _) => None,
+                _ => Some(AfterFight::Rest),
             };
-            their_mover.halt();
+            if let Some(after) = after {
+                *their_order = UnitOrder::Attack {
+                    target: unit,
+                    last_cell: here,
+                    engaged: true,
+                    after,
+                };
+                their_mover.halt();
+                let ready = tick + their_kind.def().cadence / 4;
+                their_vitals.next_swing = their_vitals.next_swing.max(ready);
+            }
         }
+    }
+}
+
+fn back_to_work(node: Entity, kind: ResourceKind) -> UnitOrder {
+    UnitOrder::Gather {
+        node,
+        kind,
+        phase: GatherPhase::Node,
     }
 }
 
@@ -337,6 +430,7 @@ fn nearest_prey(
     order: &SimOrder,
     units: &Query<Fighter>,
     vision: &Vision,
+    prey: UnitKind,
     from: IVec2,
 ) -> Option<(Entity, IVec2)> {
     order
@@ -345,7 +439,7 @@ fn nearest_prey(
         .filter_map(|&e| {
             let (tile, kind, order, ..) = units.get(e).ok()?;
             let d = (tile.0 - from).abs();
-            (*kind != UnitKind::Character
+            (*kind == prey
                 && vision.is_visible(tile.0)
                 && !matches!(order, UnitOrder::Downed { .. })
                 && d.max_element() <= HUNT_RADIUS)

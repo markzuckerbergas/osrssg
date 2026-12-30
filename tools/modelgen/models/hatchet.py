@@ -99,10 +99,13 @@ def upright():
     return m
 
 
+# The first tool is bronze, the better one iron: same shape, other metal.
+
+
 @register("hatchet", kind="item")
 def build():
     return kit.ground(
-        upright(),
+        kit.recast(upright(), kit.BRONZE),
         GRIP_Y,
         HELD_SCALE,
         notes="lying on its side; the chop tool. In a hand use hatchet_held.glb, or this file with attach.grip and held_scale.",
@@ -114,10 +117,34 @@ def build():
 @register("hatchet_held", kind="item")
 def build_held():
     return kit.held(
-        upright(),
+        kit.recast(upright(), kit.BRONZE),
         GRIP_Y,
         HELD_SCALE,
         notes="in-hand hatchet: origin at the grip, shaft along +Y with the head at the top, the cutting edge faces +Z, the flat cheeks face +X and -X",
         strikes=STRIKES,
         ground_name="hatchet",
+    )
+
+
+@register("iron_hatchet", kind="item")
+def build_iron():
+    return kit.ground(
+        upright(),
+        GRIP_Y,
+        HELD_SCALE,
+        notes="lying on its side; the chop tool. In a hand use iron_hatchet_held.glb, or this file with attach.grip and held_scale.",
+        strikes=STRIKES,
+        icon_pitch=60.0,
+    )
+
+
+@register("iron_hatchet_held", kind="item")
+def build_iron_held():
+    return kit.held(
+        upright(),
+        GRIP_Y,
+        HELD_SCALE,
+        notes="in-hand hatchet: origin at the grip, shaft along +Y with the head at the top, the cutting edge faces +Z, the flat cheeks face +X and -X",
+        strikes=STRIKES,
+        ground_name="iron_hatchet",
     )

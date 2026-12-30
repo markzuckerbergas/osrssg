@@ -96,9 +96,9 @@ pub fn gather(
             }};
         }
 
-        if !bag.has(def.tool) {
+        let Some((_, bonus)) = bag.tool(def.tool) else {
             stop!(Refusal::NeedsTool(def.tool));
-        }
+        };
         let mut target = id;
         let next = match phase {
             GatherPhase::Bank => match mover.go(tile.0, house.beside()) {
@@ -149,7 +149,7 @@ pub fn gather(
                 GatherPhase::Swing { ticks: ticks + 1 }
             }
             GatherPhase::Swing { .. } => {
-                let chance = def.chance(skills.level(def.skill));
+                let chance = def.chance(skills.level(def.skill)) + bonus;
                 if rng.0.random_range(0..1000) < chance {
                     if let Ok((mut node, _)) = nodes.get_mut(id) {
                         bag.add(def.yields);
@@ -194,6 +194,7 @@ pub fn craft(
         let UnitOrder::Craft {
             station,
             recipe,
+            mut left,
             phase,
         } = *current
         else {
@@ -215,7 +216,7 @@ pub fn craft(
             (Reach::Walking, _) => continue,
             (Reach::Failed, _) => Err(Refusal::NoWay),
             (Reach::Here, CraftPhase::Bank) => {
-                if bank.exchange_for(&mut bag, def.inputs) > 0 {
+                if bank.exchange_for(&mut bag, def.inputs, left) > 0 {
                     Ok(Some(CraftPhase::Station))
                 } else if bag.free() < def.slots() {
                     Err(Refusal::BagFull)
@@ -225,7 +226,7 @@ pub fn craft(
             }
             (Reach::Here, CraftPhase::Station) => {
                 mover.face = Some(footprint_centre(at.min, at.size));
-                Ok(next_batch(recipe, &bag, &bank, &skills, tick.0))
+                Ok(next_batch(recipe, left, &bag, &bank, &skills, tick.0))
             }
             (Reach::Here, CraftPhase::Work { done_at }) if tick.0 < done_at => continue,
             (Reach::Here, CraftPhase::Work { .. }) => {
@@ -247,8 +248,11 @@ pub fn craft(
                     milestones.note(item);
                     award(&mut skills, def.skill, xp, unit, &mut feedback);
                     feedback.write(Feedback::Got { unit, item });
+                    if left != u32::MAX {
+                        left -= 1;
+                    }
                 }
-                Ok(next_batch(recipe, &bag, &bank, &skills, tick.0))
+                Ok(next_batch(recipe, left, &bag, &bank, &skills, tick.0))
             }
         };
         match next {
@@ -256,6 +260,7 @@ pub fn craft(
                 *current = UnitOrder::Craft {
                     station,
                     recipe,
+                    left,
                     phase,
                 };
             }
@@ -272,13 +277,16 @@ pub fn craft(
 /// Go on with what is in the bag, else fetch more, else stop.
 fn next_batch(
     recipe: RecipeId,
+    left: u32,
     bag: &Bag,
     bank: &Bank,
     skills: &Skills,
     tick: u64,
 ) -> Option<CraftPhase> {
     let def = recipe.def();
-    if sets(def.inputs, |i| bag.count(i)) > 0 {
+    if left == 0 {
+        None
+    } else if sets(def.inputs, |i| bag.count(i)) > 0 {
         Some(CraftPhase::Work {
             done_at: tick + u64::from(def.ticks_at(skills.level(def.skill))),
         })

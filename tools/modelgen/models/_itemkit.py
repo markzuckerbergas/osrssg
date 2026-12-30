@@ -28,7 +28,7 @@ ground model's held_scale, already applied), "length" (butt to tip along +Y;
 "height" is only the part ABOVE the grip, because the origin is the grip).
 """
 
-from modelgen import MeshBuilder, Model
+from modelgen import palette, MeshBuilder, Model
 from modelgen.vec import q_axis, q_mul, q_rot, v_centroid, v_sub
 
 #: How far an item is turned on the ground, degrees about +Y. Positive turns
@@ -140,3 +140,16 @@ def resting(mesh, notes, icon_view, yaw=GROUND_YAW):
     lo, hi = m.bounds()
     m.translate(-(lo[0] + hi[0]) * 0.5, -lo[1], -(lo[2] + hi[2]) * 0.5)
     return Model(m, icon_view=(icon_view[0] + yaw, icon_view[1]), notes=notes)
+
+
+#: The same tool in another metal: old colour -> new colour.
+BRONZE = {"iron_dark": "bronze_dark", "iron": "bronze_dark", "iron_light": "bronze", "steel_edge": "bronze_light"}
+IRON = {"bronze_dark": "iron", "bronze": "iron_light", "bronze_light": "steel_edge"}
+
+
+def recast(m, metal):
+    """Swaps the metal's colours of a mesh and leaves wood and leather alone."""
+    table = {palette.srgb(old): palette.srgb(new) for old, new in metal.items()}
+    for f in m.faces:
+        f.colour = table.get(palette.srgb(f.colour), f.colour)
+    return m
