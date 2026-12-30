@@ -2,25 +2,20 @@
 
 A real-time strategy game that merges the immersive world of Old School RuneScape with the gameplay mechanics of strategy games like Age of Empires 2.
 
-## 🎮 Game Features
+You control two characters, Emilio and José. Each has its own bag, health and skills; the house in the middle is the bank they share.
 
-- **Precise Unit Selection**: Left-click anywhere on a character (legs, torso, head) to select them
-- **AoE2-Style Tile-Based Selection**: Drag to create a selection box that selects units based on their tile positions (inspired by Age of Empires 2)
-  - Uses tile-based logic for precise, predictable selection
-  - Consistent with the grid-based movement system
-  - Perfect for OSRS-style tile interaction combined with RTS precision
-- **Movement Commands**: Right-click to move selected units  
-- **Enhanced Camera System**: Classic RTS-style view with multiple control options
-  - **Arrow Keys**: Manual camera movement (left/right/up/down in world coordinates)
-  - **Edge Scrolling**: Move camera by moving mouse to screen edges
-  - **Camera Bounds**: Prevents camera from moving too far from action area
-  - **Fixed Zoom**: Standard zoom level for optimal gameplay visibility
-  - **Minimap**: Bottom-right overlay showing game area, player positions, and camera viewport (Press M to toggle)
-- **Smooth Animations**: Walking and idle animations for units
+## 🎮 The game
+
+- **Smith**: pick up the pickaxe, mine copper and tin, smelt them into bars in the furnace, and make a bronze sword at the anvil.
+- **Cook**: pick up the hatchet, chop trees for logs, beat a cow for meat, and cook it over the logs at the fire. A meal restores health; a beginner burns some.
+- **Tools**: trees need the hatchet, rocks need the pickaxe. There is one of each, and they can change hands through the bank.
+- **Skills**: Woodcutting, Mining, Smithing, Cooking, Attack, Strength and Defence, up to level 40. A higher level gathers more often, works faster, burns less and hits harder.
+- **Combat**: a swing first rolls whether it lands (Attack against Defence) and then for how much (Strength and weapon). Cows hit back. A character at 0 health gets up again after ten seconds and keeps its bag.
+- **Helpers**: a full gatherer walks to the bank and returns by itself, moves on when a tree or rock is used up, a station fetches its materials from the bank, and a badly hurt character eats a meal from the bag.
 
 ## 🛠️ Technology Stack
 
-- **Engine**: [Bevy Engine](https://bevyengine.org/) (Rust game engine)
+- **Engine**: [Bevy Engine](https://bevy.org/) 0.20 (Rust game engine)
 - **Graphics**: 3D rendering with isometric camera projection
 - **Assets**: GLTF models with embedded animations
 
@@ -28,7 +23,7 @@ A real-time strategy game that merges the immersive world of Old School RuneScap
 
 ### Prerequisites
 
-1. Install Rust: [rustup.rs](https://rustup.rs/)
+1. Install Rust 1.97.1 or newer (required by Bevy 0.20): [rustup.rs](https://rustup.rs/)
 2. Clone this repository
 
 ### Running the Game
@@ -41,69 +36,75 @@ cargo run --features bevy/dynamic_linking
 cargo run
 ```
 
+Start the game through `cargo run`. A binary started directly from `target/` looks for `assets/` next to itself and logs errors; set `BEVY_ASSET_ROOT` to the repository folder in that case.
+
+To check a change without playing, let the game take a picture of itself (native only):
+
+```bash
+cargo run -- --shot out.png   # runs 120 frames, saves a 1280x720 PNG, exits
+```
+
+`--shot` opens no window: the game renders into an image, so the picture does not depend on the display being on or unlocked. The exit code is 0 only if the file was written and is not blank. A file already at that path is deleted first.
+
 ### Controls
 
-- **Arrow Keys**: Move camera around the map (left/right/up/down in world coordinates)
-- **Mouse Edge Scrolling**: Move mouse to screen edges to scroll camera
-- **Left Click**: Select a unit (click anywhere on the character model)
-- **Left Click + Drag**: Create a selection box to select multiple units
-- **Right Click**: Move selected unit(s) to clicked location
-- **M Key**: Toggle minimap visibility
+| | |
+|---|---|
+| Left-click, or drag a box | select (Shift adds) |
+| Right-click | walk, gather, pick up, craft, attack or bank, depending on what is there |
+| `1`, `2`, or a card on the left | select a character; again: look there |
+| `A` / `S` | select both / stop |
+| Arrow keys, middle-drag, minimap | move the camera |
+| `Space` / wheel / `M` | look at the selected character / zoom / hide the minimap |
+| Bag: left / right-click | eat / put all of that kind into the bank |
+| Bank: left / right-click | fetch one / as many as fit |
 
 ## 📁 Project Structure
 
-The codebase is organized for easy understanding and maintenance:
-
 ```
 src/
-├── main.rs              # Application entry point
-├── lib.rs               # Module declarations and exports
-├── components/          # Game components (ECS data)
-│   └── mod.rs          # Selected, Moving, Controllable, UnitAnimations
-├── resources/           # Global game state
-│   └── mod.rs          # GameState, CameraSettings
-└── systems/             # Game logic systems
-    ├── mod.rs          # System module exports
-    ├── animation.rs    # Animation management
-    ├── camera.rs       # Camera controls
-    ├── input.rs        # Mouse/keyboard input handling
-    ├── movement.rs     # Unit movement logic
-    └── setup.rs        # Scene setup and initialization
+├── main.rs         # window, engine set-up, error handler
+├── shot.rs         # --shot
+├── bench.rs        # --bench and ?bench=
+├── sim/            # the game without a window; knows nothing about view/
+│   ├── mod.rs      # sim_plugin: the systems and their order, Feedback, Milestones
+│   ├── defs.rs     # every number and name: items, nodes, recipes, buildings, units
+│   ├── world.rs    # the map: what stands where, regrowth, the herd
+│   ├── grid.rs     # blocked cells, who holds which cell
+│   ├── nav.rs      # path search, spreading a group over cells
+│   ├── units.rs    # tile movement
+│   ├── orders.rs   # IssueOrder and UnitOrder; errands
+│   ├── work.rs     # gathering and crafting
+│   ├── combat.rs   # hits, health, food
+│   ├── items.rs    # bags, the bank, items on the ground
+│   └── skills.rs   # experience and levels
+└── view/           # draws sim/ and turns clicks into orders
+    ├── visuals.rs  # which model a thing has, animations, what is in the hand
+    ├── pointer.rs  # mouse and keyboard
+    ├── hud.rs, overlay.rs, minimap.rs
+    └── camera.rs, ground.rs
+tests/game.rs       # the whole loop played headless, and random orders
+tools/, examples/   # models from code, model viewer (tools/README.md)
+web/                # loader page, build script, local server, headless-Chrome check
 ```
 
 ### Key Concepts
 
-**Components** define what entities have:
-- `Selected`: Marks units as selected by player
-- `Moving`: Marks units that are currently moving
-- `Controllable`: Marks units that can be controlled
-- `UnitAnimations`: Stores animation references
+- The simulation runs 20 times a second, whatever the frame rate. It has no access to the mouse, the clock or the screen: a run depends only on the map seed and the orders, which is what makes the tests exact.
+- Everything a unit is told goes through one `IssueOrder` message, and everything it is doing is one `UnitOrder`. A new order replaces the old one as a whole.
+- A unit holds one tile and reserves the next before it steps. The view blends between ticks, so motion is smooth.
+- The simulation reports with `Feedback` messages (hits, level-ups, refusals); the view shows them.
+- Errors: a system that hits a state that should be impossible returns an error. Debug builds and tests panic on it; release builds log it and keep running.
 
-**Resources** store global state:
-- `GameState`: Current movement destination
-- `CameraSettings`: Enhanced camera parameters including bounds, edge scrolling, and zoom limits
-- `MinimapSettings`: Configuration for future minimap implementation
+### Adding things
 
-**Systems** contain the game logic:
-- Input handling (selection, multi-selection, and movement commands)
-- Enhanced camera controls (movement, zoom, edge scrolling, and bounds)
-- Unit movement and animation updates
+- **An item**: a line in `ItemId` and its entry in `defs.rs`, a model, an icon, and both files in `web/assets.txt`.
+- **A recipe or a station**: `RecipeId` and `BuildingKind` in `defs.rs`, a place in `BUILDINGS` in `world.rs`.
+- **Balance**: only `defs.rs`, and the formulas at the top of `combat.rs` and `skills.rs`.
+
+The compiler points out every table a new entry is missing from, and tests check that its files exist.
 
 ## 🎯 For New Developers
-
-### Understanding the Code
-
-1. **Start with `main.rs`**: See how systems are registered and the game loop works
-2. **Look at `setup.rs`**: Understand how the game scene is initialized
-3. **Check `input.rs`**: See how player input is processed
-4. **Explore `movement.rs`**: Learn how units move around
-
-### Making Changes
-
-- **Add new unit types**: Create new components in `components/mod.rs`
-- **New game mechanics**: Add systems in the `systems/` folder
-- **UI elements**: Add new systems for UI handling
-- **Graphics**: Modify lighting and rendering in `setup.rs`
 
 ### Key Learning Resources
 
@@ -111,7 +112,17 @@ src/
 - [ECS Pattern](https://bevy-cheatbook.github.io/programming/ecs.html) - Understanding Entity-Component-System
 - [Rust Book](https://doc.rust-lang.org/book/) - Learning Rust programming
 
-## 📝 Development Features
+## 📝 Development
+
+### Checks
+
+Run these before every commit. CI (`.github/workflows/ci.yml`) runs the same commands on the newest stable Rust and also builds the web bundle. It runs for pull requests and for pushes to `main`, and can be started by hand for any branch from the Actions tab.
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
 
 ### Fast Compilation
 
@@ -120,126 +131,84 @@ For faster development, use dynamic linking:
 cargo run --features bevy/dynamic_linking
 ```
 
-### WebAssembly Build
-
-The game can be compiled to WebAssembly for web deployment. A comprehensive build system is set up for optimal web performance.
-
-## 🌐 Web Deployment
+## 🌐 Web Build
 
 ### Prerequisites
 
-Install the required tools for WASM compilation:
-
 ```bash
-# Install the WASM target
+# The wasm target (rust-toolchain.toml already asks rustup for it)
 rustup target add wasm32-unknown-unknown
 
-# Install wasm-bindgen for JavaScript bindings
-cargo install wasm-bindgen-cli
+# wasm-bindgen CLI. Its version must equal the wasm-bindgen version in Cargo.lock;
+# web/build.sh checks this and stops with the right install command if it does not.
+cargo install wasm-bindgen-cli --version 0.2.131 --locked
 
-# Install wasm-opt for size optimization (via binaryen)
+# Optional: wasm-opt, part of binaryen. Used when it is on PATH; about 14% smaller .wasm.
 brew install binaryen  # macOS
 # or apt install binaryen  # Ubuntu
-# or choco install binaryen  # Windows
 ```
 
-### Building for Web
-
-The project includes optimized build profiles for WASM deployment:
+### Building
 
 ```bash
-# Build optimized WASM binary (use standard release for reliability)
-cargo build --release --target wasm32-unknown-unknown
-
-# Generate JavaScript bindings
-wasm-bindgen --out-dir wasm --target web --no-typescript target/wasm32-unknown-unknown/release/osrssg.wasm
-
-# Optional: Further optimize with wasm-opt (can cause compatibility issues)
-# wasm-opt -O --enable-bulk-memory-opt --enable-nontrapping-float-to-int --enable-reference-types --enable-sign-ext -o wasm/osrssg_bg_optimized.wasm wasm/osrssg_bg.wasm
+web/build.sh
 ```
 
-**Note**: While `wasm-opt` can reduce file size further, it may cause `LinkError`s with WebAssembly imports. The standard release build provides the best reliability.
+The script builds with the `wasm-release` profile (size-optimised, `panic = "abort"`), runs `wasm-bindgen` and `wasm-opt -Oz`, writes the module and its JS glue to `web/pkg/`, copies the files listed in `web/assets.txt` to `web/assets/`, and prints the raw and gzip size of the `.wasm`. Both output folders are git-ignored. Native `cargo build --release` uses a separate profile that optimises for speed.
 
-### Optimization Features
+With cargo 1.101 or newer the script also passes `trim-paths = "all"`, which keeps the folder names of the build machine out of the `.wasm`. An older cargo builds without it and the script says so; do not publish that build.
 
-The `Cargo.toml` includes specialized profiles for maximum size reduction:
-
-- **`wasm-release` profile**: Optimized specifically for web deployment
-- **Size optimization**: `opt-level = 'z'` for minimum binary size
-- **Link Time Optimization**: `lto = true` for better optimization
-- **Single codegen unit**: `codegen-units = 1` for improved LTO
-- **Panic behavior**: `panic = 'abort'` to reduce binary size
-- **Symbol stripping**: `strip = true` to remove debug symbols
-
-### Deployment Results
-
-The optimized build achieves good size reductions while maintaining reliability:
-- **Original build**: ~25MB WASM file
-- **Optimized build**: ~20MB WASM file  
-- **Size reduction**: 20% smaller, reliable compatibility
-
-### GitHub Pages Setup
-
-The `web` branch contains the optimized deployment:
-
-1. **Automated GitHub Pages**: Deploys from the `web` branch
-2. **Optimized assets**: Includes compressed WASM and updated JavaScript
-3. **Enhanced HTML**: Improved loading states and responsive design
-4. **Asset management**: Proper handling of game assets and textures
-
-### Local Testing
-
-Test the web build locally:
+### Running it locally
 
 ```bash
-# Navigate to your built web files
-cd wasm/
-
-# Start a local server
-python3 -m http.server 8080
-
-# Open http://localhost:8080 in your browser
+python3 web/tools/serve.py web 8080    # then open http://localhost:8080
 ```
 
-### Deployment Workflow
+`web/tools/serve.py` is a small static server that answers like GitHub Pages (gzip, `application/wasm`, short cache lifetime). Any static file server works.
 
-1. **Make changes** on the `main` branch
-2. **Build optimized WASM** using the commands above  
-3. **Switch to `web` branch** and update with optimized files
-4. **Commit and push** to trigger GitHub Pages deployment
+To check the page without opening a browser window, `web/tools/cdp_run.mjs` (Node 22 or newer, no npm packages) loads it in headless Chrome, waits for the loader's boot report, keeps the page running for `SETTLE_MS` more (3 seconds unless set), and exits non-zero on a timeout or on any error in the console up to then:
+
+```bash
+SCREENSHOT=page.png SETTLE_MS=5000 node web/tools/cdp_run.mjs http://127.0.0.1:8080/
+```
+
+### Build size and speed
+
+`cargo run --release -- --bench 200`, or `?bench=200` at the end of the page's address, runs a larger map with 200 extra characters walking about, and logs a line that starts with `BENCH` after 14 seconds. To measure a browser beyond the display's refresh rate, start it without a frame limit:
+
+```bash
+CHROME_FLAGS='--disable-frame-rate-limit --disable-gpu-vsync' SETTLE_MS=14500 SHOW_LOGS=60 \
+  node web/tools/cdp_run.mjs 'http://127.0.0.1:8080/?bench=200' | grep BENCH
+```
+
+Sizes in bytes, frame times in headless Chrome on an Apple M4 Pro (median / 95th percentile). A native run there stays at the display's 120 Hz with 200 units.
+
+| Version | wasm raw | gzip -5 (about what GitHub Pages transfers) | 20 units | 200 units |
+|---|---:|---:|---|---|
+| Before the rebuild (3f8b3f5) | 27,907,607 | 7,797,192 | - | - |
+| Skeleton (51ca7fc) | 24,034,760 | 7,699,996 | - | - |
+| The game loop | 20,918,535 | 6,517,902 | 1.5 / 2.0 ms | 4.9 / 5.3 ms |
+
+### Deployment
+
+CI builds the web bundle and prints its size. It uploads and deploys nothing. The live demo is published by hand from the `web` branch.
 
 ## 🤝 Contributing
 
 1. **Code Style**: Follow Rust conventions and add comments for complex logic
-2. **Testing**: Test your changes with `cargo run`
+2. **Testing**: Run the checks above, then try your change with `cargo run`
 3. **Documentation**: Update README if adding new features
 4. **Modularity**: Keep systems focused on single responsibilities
 
-## 🎯 Next Steps & TODOs
+## 🎯 Ideas for later
 
-### Immediate Improvements
-- [x] Multiple unit selection (AoE2-style tile-based drag selection box)
-- [ ] Unit health and combat system
-- [x] Resource gathering mechanics
-- [ ] Building construction
-
-### Camera Enhancements
-- [x] Edge scrolling (move camera when mouse near screen edge)
-- [x] Minimap for navigation
-- [x] Camera bounds (prevent moving too far from action)
-
-### Gameplay Features
-- [ ] Different unit types (workers, soldiers, etc.)
-- [ ] Fog of war
-- [ ] AI opponents
-- [ ] Save/load game state
+- Building construction, more metals and armour
+- Enemies that attack, fog of war
+- Saving the game
+- Touch controls
 
 ## 📖 Web Demo
 
 See the live demo: [https://markzuckerbergas.github.io/osrssg/](https://markzuckerbergas.github.io/osrssg/)
 
 The web build source is available in the `web` branch.
-
-
-
-

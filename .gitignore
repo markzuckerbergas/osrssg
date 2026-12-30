@@ -7,3 +7,7 @@
 .cargo
 
 /out
+
+# written by web/build.sh
+/web/pkg/
+/web/assets/

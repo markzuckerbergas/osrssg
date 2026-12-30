@@ -1,0 +1,31 @@
+# Model tools
+
+- `tools/modelgen` (Python 3, standard library only) builds every model in `assets/models` from code. The same source always gives the same file.
+- `tools/gltf_tool.py` inspects any `.glb`.
+- `examples/model_viewer.rs` renders any `.glb` off-screen, posed by a named clip, and writes PNG frames.
+
+```bash
+cd tools
+python3 -m modelgen list
+python3 -m modelgen build tree        # or: build all. Writes to assets/models and validates
+python3 -m modelgen validate ../assets/models/tree.glb
+cd ..
+cargo run --example model_viewer -- assets/models/character_a.glb --clip Walk --sheet
+```
+
+`crate`, `flower`, `grass_tuft` and the plain `character` can be built too, but the game does not load them. The icons in `assets/icons` are 64 x 64 renders of the models.
+
+## Using your own model
+
+Nothing in the game knows how a model was made. To replace one, put a `.glb` with the same name into `assets/models`. To add one, name it in `model()` in `src/view/visuals.rs` and list the file in `web/assets.txt`. A missing file shows as a plain box and the game goes on. Only use models you made or have a licence for.
+
+| | |
+|---|---|
+| Format | binary glTF 2.0, one scene |
+| Units | 1.0 is one tile; a character is 1.7 tall |
+| Axes | +Y up, facing **+Z** |
+| Origin | on the ground, in the middle of the footprint |
+| Clips | found by name. Characters: `Idle`, `Walk`, `Chop`, `Mine`, `Work`, `Punch`, `Slash`, `Eat`, `Hurt`, `Die`. Cow: `Idle`, `Walk`, `Attack`, `Hurt`, `Die`. A clip that is missing leaves the previous one playing |
+| Loops | `Idle`, `Walk`, `Chop`, `Mine` and `Work` repeat, so their last pose must equal the first |
+| Movement | clips stay in place; the game moves the unit. `Walk` covers 2 tiles per second for a character and 1 for a cow (`CHARACTER_STRIDE`, `COW_STRIDE`) |
+| Hand | a node called `hand_r`. What the character holds (`*_held.glb`) becomes its child without any offset |

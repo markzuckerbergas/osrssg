@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Game</title>
+<link rel="icon" href="data:,">
+<!-- Start the downloads before any script runs. -->
+<link rel="modulepreload" href="./pkg/game.js">
+<link rel="modulepreload" href="./pkg/meta.js">
+<link rel="preload" href="./pkg/game_bg.wasm" as="fetch" type="application/wasm" crossorigin>
+<style>
+  html, body { margin: 0; height: 100%; background: #1b1b1b; overflow: hidden; }
+  /* The parent has a fixed size, so fit_canvas_to_parent cannot feed back into it. */
+  #stage { position: fixed; inset: 0; }
+  #game { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+  #loader { position: fixed; inset: 0; display: grid; place-content: center; gap: 8px;
+            color: #ddd; font: 14px system-ui, sans-serif; text-align: center; }
+  #bar { width: 240px; height: 6px; background: #444; }
+  #fill { height: 100%; width: 0; background: #c8a24a; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="game" tabindex="0"></canvas></div>
+<div id="loader"><div id="msg">Loading</div><div id="bar"><div id="fill"></div></div></div>
+<script type="module">
+  const WASM_URL = './pkg/game_bg.wasm';
+  const msg = document.getElementById('msg');
+  const fill = document.getElementById('fill');
+  const canvas = document.getElementById('game');
+  const boot = (window.__BOOT__ = { marks: {} });
+  const mark = (name) => { performance.mark(name); boot.marks[name] = performance.now(); };
+
+  // Browser keys that would otherwise scroll the page or leave the game.
+  window.addEventListener('keydown', (e) => {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'Tab'].includes(e.key)) e.preventDefault();
+  });
+  // Right-click is the move order.
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // Download with real progress while keeping streaming compilation.
+  // `total` is the uncompressed size: Content-Length is the compressed size (or absent) when the
+  // server compresses, so it cannot be used.
+  async function fetchWithProgress(url, total) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+    if (!res.body || !total) return res;
+    // Count bytes on a clone and hand the untouched network Response to init. Do NOT rebuild the
+    // Response from a stream (new Response(stream)): measured in Chrome, such a Response still
+    // compiles while streaming but its compiled code is never written to the browser's code cache.
+    const reader = res.clone().body.getReader();
+    (async () => {
+      let seen = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        seen += value.byteLength;
+        fill.style.width = Math.min(100, (100 * seen) / total).toFixed(1) + '%';
+      }
+      mark('boot:wasm-downloaded');
+    })().catch(() => {});
+    return res;
+  }
+
+  // A Rust panic after `init` has returned (in a frame callback or an async task) never rejects the
+  // `init` promise. Without these listeners the loader would stay on screen forever with no message.
+  const fail = (what) => {
+    boot.error = String(what);
+    if (document.getElementById('loader')) msg.textContent = 'Failed to start: ' + boot.error.slice(0, 200);
+  };
+  window.addEventListener('error', (e) => fail(e.error || e.message));
+  window.addEventListener('unhandledrejection', (e) => fail(e.reason));
+
+  try {
+    mark('boot:start');
+    if (!document.createElement('canvas').getContext('webgl2')) throw new Error('this browser has no WebGL2');
+    // Written by web/build.sh. Without it the game still starts, only the bar stays empty.
+    const wasmBytes = await import('./pkg/meta.js').then((m) => m.WASM_BYTES, () => 0);
+    const { default: init } = await import('./pkg/game.js');
+    mark('boot:glue-loaded');
+    // First frame: the Rust side marks 'game:first-update'; two animation frames later
+    // the browser has presented it.
+    const firstFrame = new Promise((resolve) => {
+      new PerformanceObserver((list, obs) => {
+        if (list.getEntriesByName('game:first-update').length) {
+          obs.disconnect();
+          requestAnimationFrame(() => requestAnimationFrame(() => { mark('boot:first-frame'); resolve(); }));
+        }
+      }).observe({ type: 'mark', buffered: true });
+    });
+    msg.textContent = 'Downloading';
+    const started = init({ module_or_path: fetchWithProgress(WASM_URL, wasmBytes) }).catch((e) => {
+      // Older winit left `init` through an exception on purpose; anything else is a real failure.
+      if (!String(e && e.message).includes('Using exceptions for control flow')) throw e;
+    });
+    await Promise.race([started.then(() => mark('boot:wasm-started')), firstFrame]);
+    await firstFrame;
+    document.getElementById('loader').remove();
+    canvas.focus();
+
+    const nav = performance.getEntriesByType('navigation')[0];
+    const wasm = performance.getEntriesByType('resource').find((r) => r.name.endsWith('_bg.wasm'));
+    boot.report = {
+      schema: 1,
+      wasm_transfer_bytes: wasm ? wasm.transferSize : null,   // 0 means served from cache
+      wasm_encoded_bytes: wasm ? wasm.encodedBodySize : null,
+      wasm_decoded_bytes: wasm ? wasm.decodedBodySize : null,
+      total_transfer_bytes: performance.getEntriesByType('resource').reduce((n, r) => n + r.transferSize, nav ? nav.transferSize : 0),
+      ms_glue_loaded: boot.marks['boot:glue-loaded'],
+      ms_wasm_downloaded: boot.marks['boot:wasm-downloaded'] ?? null,
+      ms_wasm_started: boot.marks['boot:wasm-started'] ?? null,
+      ms_first_update: performance.getEntriesByName('game:first-update')[0]?.startTime ?? null,
+      ms_first_frame: boot.marks['boot:first-frame'],
+    };
+    console.log('BOOT_RESULT ' + JSON.stringify(boot.report));
+  } catch (err) {
+    msg.textContent = 'Failed to start: ' + err.message;
+    boot.error = String(err);
+    console.error('BOOT_ERROR ' + err);
+  }
+</script>
+</body>
+</html>

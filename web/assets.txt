@@ -1,0 +1,41 @@
+# Asset files the web bundle may contain, one path per line, relative to assets/.
+# web/build.sh copies exactly these into web/assets/.
+# The font itself is inside the .wasm; its licence has to come with it.
+fonts/FiraMono-LICENSE
+icons/bronze_bar.png
+icons/bronze_sword.png
+icons/burnt_meat.png
+icons/character_a.png
+icons/character_b.png
+icons/cooked_meat.png
+icons/copper_ore.png
+icons/hatchet.png
+icons/logs.png
+icons/pickaxe.png
+icons/raw_meat.png
+icons/tin_ore.png
+models/anvil.glb
+models/bank_house.glb
+models/bronze_bar.glb
+models/bronze_sword_held.glb
+models/bronze_sword.glb
+models/burnt_meat.glb
+models/character_a.glb
+models/character_b.glb
+models/cooked_meat.glb
+models/cooking_fire.glb
+models/copper_ore.glb
+models/cow.glb
+models/furnace.glb
+models/hatchet_held.glb
+models/hatchet.glb
+models/logs.glb
+models/pickaxe_held.glb
+models/pickaxe.glb
+models/raw_meat.glb
+models/rock_copper.glb
+models/rock_depleted.glb
+models/rock_tin.glb
+models/tin_ore.glb
+models/tree_stump.glb
+models/tree.glb
