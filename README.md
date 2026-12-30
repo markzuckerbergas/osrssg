@@ -2,7 +2,7 @@
 
 A real-time strategy game that merges the immersive world of Old School RuneScape with the gameplay mechanics of strategy games like Age of Empires 2.
 
-You control two characters, Alder and Brook. Each has its own bag, health and skills; the house in the middle is the bank they share.
+You control two characters, Emilio and José. Each has its own bag, health and skills; the house in the middle is the bank they share.
 
 ## 🎮 The game
 
@@ -187,7 +187,7 @@ Sizes in bytes, frame times in headless Chrome on an Apple M4 Pro (median / 95th
 |---|---:|---:|---|---|
 | Before the rebuild (3f8b3f5) | 27,907,607 | 7,797,192 | - | - |
 | Skeleton (51ca7fc) | 24,034,760 | 7,699,996 | - | - |
-| The game loop | 20,763,663 | 6,442,235 | 1.5 / 2.0 ms | 4.9 / 5.3 ms |
+| The game loop | 20,918,535 | 6,517,902 | 1.5 / 2.0 ms | 4.9 / 5.3 ms |
 
 ### Deployment
 

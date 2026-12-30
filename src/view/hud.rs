@@ -62,11 +62,19 @@ struct Notice {
     until: f32,
 }
 
+/// Engine text defaults to a font without accents, which the names need. Built in, so that no
+/// text is ever missing while files load.
+const FONT: &[u8] = include_bytes!("../../assets/fonts/FiraMono-Medium.ttf");
+
 pub fn icon_path(name: &str) -> String {
     format!("icons/{name}.png")
 }
 
 pub fn plugin(app: &mut App) {
+    app.world_mut()
+        .resource_mut::<Assets<Font>>()
+        .insert(AssetId::default(), Font::from_bytes(FONT.to_vec()))
+        .expect("the default id is always valid");
     app.init_resource::<Notice>()
         .add_systems(Startup, build)
         .add_systems(

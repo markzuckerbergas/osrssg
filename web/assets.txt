@@ -1,5 +1,7 @@
 # Asset files the web bundle may contain, one path per line, relative to assets/.
 # web/build.sh copies exactly these into web/assets/.
+# The font itself is inside the .wasm; its licence has to come with it.
+fonts/FiraMono-LICENSE
 icons/bronze_bar.png
 icons/bronze_sword.png
 icons/burnt_meat.png

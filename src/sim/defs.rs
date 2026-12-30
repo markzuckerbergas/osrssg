@@ -423,4 +423,4 @@ pub enum VisualId {
     Item(ItemId),
 }
 
-pub const CHARACTER_NAMES: [&str; 2] = ["Alder", "Brook"];
+pub const CHARACTER_NAMES: [&str; 2] = ["Emilio", "José"];

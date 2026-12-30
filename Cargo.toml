@@ -18,7 +18,7 @@ bevy = { version = "0.20.1", default-features = false, features = [
   # glTF with skinned animation
   "bevy_world_serialization", "bevy_gltf", "bevy_animation", "gltf_animation",
   # UI with text
-  "bevy_text", "default_font", "bevy_ui", "bevy_ui_render", "bevy_picking", "ui_picking",
+  "bevy_text", "bevy_ui", "bevy_ui_render", "bevy_picking", "ui_picking",
 ] }
 rand = { version = "0.10", default-features = false, features = ["std", "chacha"] }
 
