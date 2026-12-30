@@ -13,7 +13,7 @@ use super::{
 use crate::sim::{
     defs::{ItemId, ItemUse, ResourceKind, VisualId},
     units::{Activity, Character, Held, Mover, PickBox},
-    Feedback,
+    Feedback, Paused,
 };
 
 const FADE: Duration = Duration::from_millis(120);
@@ -135,7 +135,7 @@ pub fn plugin(app: &mut App) {
             dress,
             dim_things::<ModelReady>,
             attach_rigs,
-            place_units,
+            place_units.run_if(|paused: Res<Paused>| !paused.0),
             animate,
             show_held,
             add_rings,
@@ -311,7 +311,8 @@ fn place_units(
 fn animate(
     time: Res<Time>,
     mut heard: MessageReader<Feedback>,
-    mut units: Query<(&mut Rig, &Activity, &Held, &VisualId)>,
+    paused: Res<Paused>,
+    mut units: Query<(&mut Rig, &Activity, &Held, &VisualId, Has<Mover>)>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
 ) {
     let now = time.elapsed_secs();
@@ -321,7 +322,7 @@ fn animate(
             Feedback::Hit { target, amount } if amount > 0 => (target, true),
             _ => continue,
         };
-        let Ok((mut rig, activity, held, visual)) = units.get_mut(unit) else {
+        let Ok((mut rig, activity, held, visual, _)) = units.get_mut(unit) else {
             continue;
         };
         // A flinch never cuts off a swing or a step.
@@ -342,7 +343,12 @@ fn animate(
         rig.once_until = now + seconds;
     }
 
-    for (mut rig, activity, _, visual) in &mut units {
+    for (mut rig, activity, _, visual, on_map) in &mut units {
+        // Nobody walks on the spot behind the menu.
+        let activity = match activity {
+            Activity::Walk if paused.0 && on_map => &Activity::Idle,
+            other => other,
+        };
         let swing = |kind: ResourceKind| SWING_CLIP * 20.0 / kind.def().swing_ticks as f32;
         let (clip, speed, repeat) = match activity {
             Activity::Idle | Activity::Fight => ("Idle", 1.0, true),

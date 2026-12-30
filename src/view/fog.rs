@@ -151,7 +151,8 @@ pub fn shade_things(
                 commands.entity(e).insert(next);
             }
         }
-        if visible {
+        // Known but never dressed: this comes from a saved game.
+        if visible || (known && shown.is_none()) {
             match shown {
                 Some(mut shown) => {
                     shown.set_if_neq(Shown(*visual));

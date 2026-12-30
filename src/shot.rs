@@ -19,6 +19,8 @@ use bevy::{
     winit::WinitPlugin,
 };
 
+use osrssg::view::camera::MainCamera;
+
 /// Long enough for the scene's assets to load and the first animation frames to play.
 pub const FRAMES: u32 = 120;
 /// How long to wait for the renderer to hand the picture back before giving up.
@@ -94,12 +96,12 @@ pub fn plugin(app: &mut App, path: PathBuf) {
 /// camera for it to choose.
 fn render_into_image(
     mut commands: Commands,
-    camera: Single<Entity, With<Camera>>,
+    camera: Single<Entity, With<MainCamera>>,
     shot: Res<Shot>,
 ) {
     commands
         .entity(*camera)
-        .insert((RenderTarget::from(shot.image.clone()), IsDefaultUiCamera));
+        .insert(RenderTarget::from(shot.image.clone()));
 }
 
 fn take_picture(

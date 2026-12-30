@@ -5,9 +5,12 @@ pub mod camera;
 pub mod fog;
 pub mod ground;
 pub mod hud;
+pub mod lessons;
+pub mod menu;
 pub mod minimap;
 pub mod overlay;
 pub mod pointer;
+pub mod storage;
 pub mod visuals;
 
 use bevy::prelude::*;
@@ -34,5 +37,7 @@ pub fn view_plugin(app: &mut App) {
         hud::plugin,
         overlay::plugin,
         minimap::plugin,
+        lessons::plugin,
+        menu::plugin,
     ));
 }

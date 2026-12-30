@@ -9,7 +9,7 @@ use osrssg::sim::{
     grid::{self, cell_centre, Grid},
     items::{Bag, Bank, GroundItem},
     orders::{AfterFight, IssueOrder, Order, UnitOrder},
-    sim_plugin,
+    save, sim_plugin,
     skills::{xp_for_level, Skill, Skills},
     units::{Character, Footprint, Mover, Tile},
     vision::Vision,
@@ -923,4 +923,125 @@ fn nonsense_orders_break_nothing_3() {
 fn the_same_orders_always_end_the_same() {
     let plain = std::thread::spawn(|| play_nonsense(9, false));
     assert_eq!(play_nonsense(9, true), plain.join().unwrap());
+}
+
+#[test]
+fn cows_are_in_sight_from_the_start_and_stay_there() {
+    for seed in 0..5 {
+        let mut g = Game::new(seed);
+        for _ in 0..3 {
+            let world = g.world();
+            let vision = world.resource::<Vision>().clone();
+            let mut q = world.query::<(&UnitKind, &Tile)>();
+            let cows = q.iter(world).filter(|(k, _)| **k == UnitKind::Cow);
+            let seen = cows.filter(|(_, t)| vision.is_visible(t.0)).count();
+            assert!(seen >= 3, "seed {seed}: only {seen} cows in sight");
+            for _ in 0..400 {
+                g.tick();
+            }
+        }
+    }
+}
+
+#[test]
+fn a_saved_game_goes_on_where_it_stopped() {
+    let mut g = Game::new(7);
+    let (a, b) = (g.character(0), g.character(1));
+    let hatchet = g.ground(ItemId::Hatchet).unwrap();
+    g.click(a, hatchet);
+    g.until("hatchet", 200, |g| g.count(a, ItemId::Hatchet) == 1);
+    let tree = g.node(ResourceKind::Tree, a);
+    g.click(a, tree);
+    g.until("empty", 3000, |g| {
+        g.get::<ResourceNode>(tree).remaining == 0
+    });
+    g.give(b, ItemId::BronzeBar, 4);
+    let item = ItemId::BronzeBar;
+    g.order(b, Order::Store { item });
+    g.until("stored", 800, |g| g.banked(item) == 4);
+    g.train(b, Skill::Defence, 5);
+    // Saved in the middle of a step, with a job at hand.
+    let far = IVec2::new(30, 60);
+    g.order(b, Order::Move { to: far });
+    for _ in 0..101 {
+        g.tick();
+    }
+    let text = save::write(g.world());
+    assert_eq!(save::write(g.world()), text, "saving changes nothing");
+
+    let mut h = Game::new(3);
+    let saved = save::parse(&text).unwrap();
+    save::load(h.world(), saved);
+    assert_eq!(save::write(h.world()), text);
+    h.check();
+    let (a2, b2) = (h.character(0), h.character(1));
+    assert_eq!(h.get::<Bag>(a2), g.get::<Bag>(a));
+    assert_eq!(h.get::<Skills>(a2), g.get::<Skills>(a));
+    assert_eq!(h.get::<Vitals>(b2).max_hp, 28);
+    assert_eq!(h.banked(item), 4);
+    let at = h.get::<Tile>(a2).0;
+    assert!(h.world().resource::<Vision>().is_visible(at));
+    let tree = h.node(ResourceKind::Tree, a2);
+    let logs = h.count(a2, ItemId::Logs);
+    h.click(a2, tree);
+    h.until("chops on", 3000, |h| h.count(a2, ItemId::Logs) > logs);
+    for _ in 0..500 {
+        h.tick();
+        h.check();
+    }
+}
+
+#[test]
+fn someone_knocked_out_when_the_game_was_saved_still_gets_up() {
+    let mut g = Game::new(7);
+    let a = g.character(0);
+    g.world().get_mut::<Vitals>(a).unwrap().hp = 0;
+    let text = save::write(g.world());
+    let saved = save::parse(&text).unwrap();
+    save::load(g.world(), saved);
+    let a = g.character(0);
+    assert!(matches!(g.get(a), UnitOrder::Downed { .. }));
+    g.until("up", 260, |g| g.is_idle(a));
+    assert!(g.get::<Vitals>(a).hp > 0);
+}
+
+#[test]
+fn damaged_saves_are_refused() {
+    let mut g = Game::new(7);
+    let text = save::write(g.world());
+    assert!(save::parse("").is_err());
+    assert!(save::parse(&text[..text.len() / 2]).is_err());
+    for (from, to) in [
+        ("\"version\":1", "\"version\":99"),
+        ("\"size\":[96,96]", "\"size\":[96,97]"),
+        ("\"size\":[96,96]", "\"size\":[2000000,2000000]"),
+        ("\"index\":1", "\"index\":0"),
+        ("\"herd\":0", "\"herd\":77"),
+        ("Hatchet", "Halberd"),
+    ] {
+        assert!(text.contains(from), "{from}");
+        assert!(save::parse(&text.replacen(from, to, 1)).is_err(), "{to}");
+    }
+}
+
+#[test]
+fn a_new_game_is_the_same_as_the_first() {
+    let mut g = Game::new(7);
+    let first = save::write(g.world());
+    let a = g.character(0);
+    g.order(
+        a,
+        Order::Move {
+            to: IVec2::new(30, 60),
+        },
+    );
+    for _ in 0..300 {
+        g.tick();
+    }
+    assert_ne!(save::write(g.world()), first);
+    save::new_game(g.world());
+    let again = save::write(g.world());
+    // The first one was saved a tick or two after its start.
+    let without_tick = |s: &str| s.split("\"eaten\"").nth(1).unwrap().to_string();
+    assert_eq!(without_tick(&again), without_tick(&first));
 }

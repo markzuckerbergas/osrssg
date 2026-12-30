@@ -5,7 +5,7 @@ use bevy::prelude::*;
 
 use super::skills::Skill;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 pub enum ItemId {
     Hatchet,
     Pickaxe,
@@ -162,7 +162,7 @@ impl ItemId {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 pub enum ResourceKind {
     Tree,
     CopperRock,
@@ -307,7 +307,8 @@ impl BuildingKind {
                     BuildingDef {
                         name: "House",
                         size: IVec2::new(4, 4),
-                        sight: 8,
+                        // As far as the pasture, so that the cows are in sight from the start.
+                        sight: 10,
                         recipes: &[],
                         pick_half: Vec3::new(1.8, 1.4, 1.8),
                         visual: VisualId::House,
@@ -523,7 +524,9 @@ impl RecipeId {
     }
 }
 
-#[derive(Component, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(
+    Component, Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize,
+)]
 pub enum UnitKind {
     Character,
     Cow,

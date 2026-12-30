@@ -17,6 +17,10 @@ impl Bag {
         self.slots[i]
     }
 
+    pub fn set_slot(&mut self, i: usize, item: Option<ItemId>) {
+        self.slots[i] = item;
+    }
+
     pub fn items(&self) -> impl Iterator<Item = ItemId> + '_ {
         self.slots.iter().flatten().copied()
     }
@@ -89,6 +93,10 @@ pub struct Bank {
 impl Bank {
     pub fn count(&self, item: ItemId) -> u32 {
         self.stock[item as usize]
+    }
+
+    pub fn put(&mut self, item: ItemId, n: u32) {
+        self.stock[item as usize] += n;
     }
 
     /// Moves everything that is not marked `keep` out of the bag. Returns how many items.

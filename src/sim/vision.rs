@@ -26,6 +26,31 @@ impl Vision {
         }
     }
 
+    /// Lengths of alternating runs of unexplored and explored cells.
+    pub fn explored_runs(&self) -> Vec<u32> {
+        let mut runs = vec![0];
+        let mut now = false;
+        for &cell in &self.explored {
+            if cell != now {
+                now = cell;
+                runs.push(0);
+            }
+            *runs.last_mut().unwrap() += 1;
+        }
+        runs
+    }
+
+    pub fn from_runs(size: IVec2, runs: &[u32]) -> Self {
+        let cells = runs
+            .iter()
+            .enumerate()
+            .flat_map(|(i, n)| std::iter::repeat_n(i % 2 == 1, *n as usize));
+        Self {
+            explored: cells.collect(),
+            ..Self::new(size)
+        }
+    }
+
     fn index(&self, c: IVec2) -> Option<usize> {
         let inside = gap(c, IVec2::ZERO, self.size) == IVec2::ZERO;
         inside.then(|| (c.y * self.size.x + c.x) as usize)

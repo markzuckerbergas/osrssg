@@ -20,10 +20,13 @@ bevy = { version = "0.20.1", default-features = false, features = [
   # UI with text
   "bevy_text", "bevy_ui", "bevy_ui_render", "bevy_picking", "ui_picking",
 ] }
+# Saved games. Both are part of the engine's own dependencies already.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 rand = { version = "0.10", default-features = false, features = ["std", "chacha"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-web-sys = { version = "0.3", features = ["Location", "Performance", "Window"] }
+web-sys = { version = "0.3", features = ["Location", "Performance", "Storage", "Window"] }
 
 [dev-dependencies]
 # Without "debug", error and ambiguity reports print a placeholder instead of system and component names.

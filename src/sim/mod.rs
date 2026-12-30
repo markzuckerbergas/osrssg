@@ -8,6 +8,7 @@ pub mod grid;
 pub mod items;
 pub mod nav;
 pub mod orders;
+pub mod save;
 pub mod skills;
 pub mod units;
 pub mod vision;
@@ -32,6 +33,10 @@ pub enum SimSet {
     Combat,
     Activity,
 }
+
+/// Nothing moves while this is set.
+#[derive(Resource, Default, Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Paused(pub bool);
 
 /// Ticks since the start.
 #[derive(Resource, Default, Clone, Copy, Debug)]
@@ -108,6 +113,7 @@ pub enum Feedback {
 pub fn sim_plugin(app: &mut App) {
     app.insert_resource(Time::<Fixed>::from_hz(SIM_HZ))
         .init_resource::<world::MapSpec>()
+        .init_resource::<Paused>()
         .init_resource::<SimTick>()
         .init_resource::<Milestones>()
         .init_resource::<items::Bank>()
@@ -124,7 +130,8 @@ pub fn sim_plugin(app: &mut App) {
                 SimSet::Combat,
                 SimSet::Activity,
             )
-                .chain(),
+                .chain()
+                .run_if(|paused: Res<Paused>| !paused.0),
         )
         .add_systems(Startup, (world::setup, vision::setup).chain())
         .add_systems(PostStartup, vision::look_around)

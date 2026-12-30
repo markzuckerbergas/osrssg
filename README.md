@@ -7,11 +7,13 @@ You control two characters, Emilio and José. Each has its own bag, health and s
 ## 🎮 The game
 
 - **Smith**: pick up the pickaxe, mine copper and tin, smelt them into bars in the furnace, and make a bronze sword at the anvil. With more practice, fetch iron and coal from far away and forge an iron sword, hatchet and pickaxe.
-- **Cook**: pick up the hatchet, chop trees for logs, beat a cow for meat, and cook it over the logs at the fire. A meal restores health; a beginner burns some.
+- **Cook**: pick up the hatchet, chop trees for logs, beat one of the cows behind the house for meat, and cook it over the logs at the fire. A meal restores health; a beginner burns some.
 - **Tools**: trees need a hatchet, rocks need a pickaxe. The map starts with one of each, in bronze, and they can change hands through the bank. Iron ones gather more often; the best tool and weapon in the bag are used by themselves.
 - **The far fields**: copper and tin lie around the house. Coal (Mining 5) and iron (Mining 7) grow only in three fields far out, and a pack of wolves lives in each.
 - **Skills**: Woodcutting, Mining, Smithing, Cooking, Attack, Strength and Defence, up to level 40. A higher level gathers more often, works faster, burns less and hits harder.
 - **Combat**: a swing first rolls whether it lands (Attack against Defence) and then for how much (Strength and weapon). Cows hit back; wolves attack whoever comes close and give up when they are led too far from home. A gatherer that is attacked defends itself and then goes back to work. A character at 0 health wakes up in front of the house after ten seconds and keeps its bag.
+- **Menu**: the game opens with a title menu. *How to play* shows seven short lessons, acted out by the game's own models. `Esc` pauses.
+- **Saving**: the game saves itself every five seconds and when the menu opens: in the browser's local storage, or natively in `save.json` in the folder it was started from. *Continue* goes on from there. Orders are not saved, so everybody wakes up idle.
 - **Exploring**: the map starts black. Characters and buildings see a few tiles around them, and what they have seen stays on the map. Where nobody looks at the moment it is grey: trees and rocks show as they were last seen, and animals are hidden.
 - **Helpers**: a full gatherer walks to the bank and returns by itself, moves on when a tree or rock is used up, a station fetches its materials from the bank, and a badly hurt character eats a meal from the bag.
 
@@ -57,6 +59,7 @@ cargo run -- --shot out.png   # runs 120 frames, saves a 1280x720 PNG, exits
 | `1`, `2`, or a card on the left | select a character; again: look there |
 | `A` / `S` | select both / stop |
 | Arrow keys, middle-drag, minimap | move the camera |
+| `Esc`, or the button under the goals | menu |
 | `Space` / wheel / `M` | look at the selected character / zoom / hide the minimap |
 | Bag: left / right-click | eat / put all of that kind into the bank |
 | Bank: left / right-click | fetch one / as many as fit |
@@ -81,11 +84,15 @@ src/
 │   ├── combat.rs   # hits, health, food
 │   ├── items.rs    # bags, the bank, items on the ground
 │   ├── skills.rs   # experience and levels
+│   ├── save.rs    # a game as text and back
 │   └── vision.rs   # what is seen now and what was ever seen
 └── view/           # draws sim/ and turns clicks into orders
     ├── visuals.rs  # which model a thing has, animations, what is in the hand
     ├── pointer.rs  # mouse and keyboard
     ├── hud.rs, overlay.rs, minimap.rs
+    ├── menu.rs    # title and pause menu; starting, loading, autosave
+    ├── lessons.rs # "How to play": scenes as data, and their stage
+    ├── storage.rs # local storage or file
     ├── fog.rs      # black, grey and clear
     └── camera.rs, ground.rs
 tests/game.rs       # the whole loop played headless, and random orders
@@ -105,6 +112,7 @@ web/                # loader page, build script, local server, headless-Chrome c
 
 - **An item**: a line in `ItemId` and its entry in `defs.rs`, a model, an icon, and both files in `web/assets.txt`.
 - **A recipe or a station**: `RecipeId` and `BuildingKind` in `defs.rs`, a place in `BUILDINGS` in `world.rs`.
+- **A lesson**: an entry in `lesson()` in `lessons.rs`: who is on the stage and what happens when.
 - **Balance**: only `defs.rs`, and the formulas at the top of `combat.rs` and `skills.rs`.
 
 The compiler points out every table a new entry is missing from, and tests check that its files exist.
@@ -195,6 +203,7 @@ Sizes in bytes, frame times in headless Chrome on an Apple M4 Pro (median / 95th
 | The game loop | 20,918,535 | 6,517,902 | 1.5 / 2.0 ms | 4.9 / 5.3 ms |
 | Exploration and fog | 20,960,614 | 6,536,607 | 2.0 / 2.5 ms | 5.6 / 6.0 ms |
 | Iron, coal and wolves | 21,002,281 | 6,550,174 | 2.1 / 2.7 ms | 5.6 / 6.2 ms |
+| Menu, lessons and saving | 21,257,894 | 6,644,148 | 2.1 / 2.6 ms | 5.7 / 6.2 ms |
 
 ### Deployment
 
@@ -211,7 +220,6 @@ CI builds the web bundle and prints its size. It uploads and deploys nothing. Th
 
 - Building construction, more metals and armour
 - More kinds of enemies, and better places to find
-- Saving the game
 - Touch controls
 
 ## 📖 Web Demo

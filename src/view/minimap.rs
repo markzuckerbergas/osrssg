@@ -8,9 +8,10 @@ use bevy::{
 };
 
 use super::{
-    camera::{CameraFocus, FORESHORTENING, SCREEN_DOWN, SCREEN_RIGHT},
+    camera::{CameraFocus, MainCamera, FORESHORTENING, SCREEN_DOWN, SCREEN_RIGHT},
     fog::Shown,
-    hud::PANEL,
+    hud::{HudRoot, PANEL},
+    menu::in_game,
     pointer::{Hovered, HudAction},
     FrameSet,
 };
@@ -34,7 +35,13 @@ struct Minimap(Handle<Image>);
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, setup)
-        .add_systems(Update, (toggle, click).chain().in_set(FrameSet::Input))
+        .add_systems(
+            Update,
+            (toggle, click)
+                .chain()
+                .run_if(in_game)
+                .in_set(FrameSet::Input),
+        )
         .add_systems(Update, draw.in_set(FrameSet::Present));
 }
 
@@ -52,6 +59,7 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     ));
     commands.spawn((
         Minimap(image.clone()),
+        HudRoot,
         HudAction::Minimap,
         ImageNode::new(image),
         Node {
@@ -113,7 +121,7 @@ fn draw(
     mut next: Local<f32>,
     grid: Res<Grid>,
     focus: Res<CameraFocus>,
-    camera: Single<&Camera>,
+    camera: Single<&Camera, With<MainCamera>>,
     map: Single<(&Minimap, &Node)>,
     mut images: ResMut<Assets<Image>>,
     nodes: Query<(&Shown, &Footprint), With<ResourceNode>>,
