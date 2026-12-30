@@ -3,27 +3,27 @@ use bevy::prelude::*;
 use rand::{Rng, RngExt};
 
 /// Resource node spawning system for the RuneScape-style gathering game
-/// 
+///
 /// This system spawns resource nodes (trees, copper rocks, tin rocks) in the world
 /// following these principles:
-/// 
+///
 /// **Spawning Rules:**
 /// - Grid-aligned positions (integer coordinates)
 /// - Collision avoidance with existing entities (units, obstacles)
 /// - Minimum distance between resources (2.0 units)
 /// - Clearance from existing entities (1.5 units)
-/// 
+///
 /// **Resource Types:**
 /// - Trees: Green tall boxes (40% spawn rate) - 50 logs each
 /// - Copper rocks: Brown/orange rocky shapes (30% spawn rate) - 30 ore each  
 /// - Tin rocks: Silver rocky shapes (30% spawn rate) - 25 ore each
-/// 
+///
 /// **Visual Design:**
 /// - Trees: 0.4x1.5x0.4 size, positioned with base at ground level
 /// - Copper rocks: 0.9x0.7x0.7 size, centered on ground
 /// - Tin rocks: 0.8x0.6x0.8 size, centered on ground
 /// - Bright, distinct colors for easy identification
-/// 
+///
 /// **World Layout:**
 /// - Spawns 8 resources per "chunk" (16x16 area)
 /// - World bounds: -8 to +8 in both X and Z
@@ -96,12 +96,12 @@ pub fn spawn_resources(
 
     // Collect existing entity positions for collision avoidance
     let mut existing_positions = Vec::new();
-    
+
     // Add obstacle positions
     for transform in obstacles.iter() {
         existing_positions.push(transform.translation);
     }
-    
+
     // Add unit positions
     for transform in units.iter() {
         existing_positions.push(transform.translation);
@@ -177,26 +177,27 @@ pub fn spawn_resources(
             }
 
             // Create the resource node
-            let (mesh, material, position_offset, remaining, collision_size) = match chosen_resource {
+            let (mesh, material, position_offset, remaining, collision_size) = match chosen_resource
+            {
                 ResourceKind::Wood => (
                     meshes.add(Cuboid::new(0.4, 1.5, 0.4)), // Taller, thicker tree
                     tree_material.clone(),
                     Vec3::new(0.0, 0.75, 0.0), // Raise tree so base is at ground level
-                    50, // 50 logs per tree
+                    50,                        // 50 logs per tree
                     Vec3::new(1.2, 1.5, 1.2), // Larger collision area for trees to make them easier to avoid
                 ),
                 ResourceKind::Copper => (
                     meshes.add(Cuboid::new(0.9, 0.7, 0.7)), // Rocky shape for ore
                     copper_material.clone(),
                     Vec3::new(0.0, 0.35, 0.0), // Center on ground
-                    30, // 30 copper ore per node
-                    Vec3::new(1.1, 0.7, 1.1), // Slightly larger collision than visual
+                    30,                        // 30 copper ore per node
+                    Vec3::new(1.1, 0.7, 1.1),  // Slightly larger collision than visual
                 ),
                 ResourceKind::Tin => (
                     meshes.add(Cuboid::new(0.8, 0.6, 0.8)), // Slightly different shape
                     tin_material.clone(),
                     Vec3::new(0.0, 0.3, 0.0), // Center on ground
-                    25, // 25 tin ore per node
+                    25,                       // 25 tin ore per node
                     Vec3::new(1.0, 0.6, 1.0), // Slightly larger collision than visual
                 ),
             };
@@ -230,11 +231,17 @@ pub fn spawn_resources(
                 Name::new(format!("{} Node", chosen_resource.display_name())),
             ));
         } else {
-            warn!("❌ Failed to find valid position for resource after {} attempts", max_attempts);
+            warn!(
+                "❌ Failed to find valid position for resource after {} attempts",
+                max_attempts
+            );
         }
     }
 
-    info!("✅ Successfully spawned {} resource nodes", spawned_resources.len());
+    info!(
+        "✅ Successfully spawned {} resource nodes",
+        spawned_resources.len()
+    );
 }
 
 /// Helper function to get a safe spawn position avoiding existing entities

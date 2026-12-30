@@ -47,7 +47,7 @@ pub fn setup_minimap(mut commands: Commands, minimap_settings: Res<MinimapSettin
                     ..default()
                 },
                 BackgroundColor(Color::srgba(0.2, 0.3, 0.2, 0.5)), // Dark green map background
-                MinimapUI,              // Also tag this as minimap for easy querying
+                MinimapUI, // Also tag this as minimap for easy querying
             ));
         });
 }
@@ -208,7 +208,7 @@ pub fn update_minimap(
                         ..default()
                     },
                     BackgroundColor(Color::NONE), // Transparent background
-                    BorderColor::all(Color::WHITE),    // White border for visibility
+                    BorderColor::all(Color::WHITE), // White border for visibility
                     GlobalZIndex(102),            // Ensure viewport appears above dots
                     MinimapCameraViewport,
                 ));
@@ -276,7 +276,7 @@ pub fn handle_minimap_drag(
             // Convert click position to normalized minimap coordinates (updated for top-right position)
             let minimap_top_left = Vec2::new(
                 window.width() - 200.0 - 10.0 + total_padding, // Adjusted for top-right position
-                10.0 + total_padding, // Top position instead of bottom
+                10.0 + total_padding,                          // Top position instead of bottom
             );
             let relative_pos = cursor_position - minimap_top_left;
             let normalized_pos = Vec2::new(

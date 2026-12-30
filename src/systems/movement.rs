@@ -223,7 +223,9 @@ pub fn move_units(
                         }
 
                         // Check if sliding position also collides
-                        if final_position.distance(obstacle_center) < (unit_radius + obstacle_radius) {
+                        if final_position.distance(obstacle_center)
+                            < (unit_radius + obstacle_radius)
+                        {
                             // Can't slide, just stop
                             final_position = current_pos;
                         }
@@ -311,9 +313,7 @@ pub fn move_units(
 }
 
 /// Prevents characters from clipping into the ground by maintaining proper Y positioning
-pub fn maintain_ground_clearance(
-    mut units: Query<&mut Transform, With<Controllable>>,
-) {
+pub fn maintain_ground_clearance(mut units: Query<&mut Transform, With<Controllable>>) {
     const MIN_GROUND_Y: f32 = 0.1; // Minimum Y position for characters
 
     for mut transform in units.iter_mut() {
@@ -388,10 +388,7 @@ fn generate_formation_alternatives(target: Vec3, current_pos: Vec3) -> Vec<Vec3>
 /// Only activates when units are near obstacles
 #[allow(dead_code)]
 pub fn debug_obstacle_collisions(
-    moving_units: Query<
-        (&Transform, Entity, &Destination),
-        With<Moving>,
-    >,
+    moving_units: Query<(&Transform, Entity, &Destination), With<Moving>>,
     static_obstacles: Query<
         (&Transform, Option<&CollisionSize>, Option<&ResourceNode>),
         (With<StaticObstacle>, Without<Controllable>, Without<Moving>),

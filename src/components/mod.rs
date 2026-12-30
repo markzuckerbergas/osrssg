@@ -1,9 +1,9 @@
 use bevy::prelude::*;
 
 // === Resource Gathering System ===
-// 
+//
 // This module implements a RuneScape-style resource gathering system with:
-// - Mining: Copper ore (level 1), Tin ore (level 1) 
+// - Mining: Copper ore (level 1), Tin ore (level 1)
 // - Woodcutting: Normal logs (level 1)
 // - 28-slot inventories with 1 item per slot (no stacking)
 // - Experience points matching OSRS values
@@ -13,7 +13,7 @@ use bevy::prelude::*;
 // - Copper/Tin ore: 17.5 XP each (level 1 mining)
 // - Normal logs: 25 XP each (level 1 woodcutting)
 // - No stacking: each slot holds exactly 1 resource
-// - Close gather radius (1.5 units) 
+// - Close gather radius (1.5 units)
 //
 // Key components:
 // - ResourceNode: Marks gatherable resources in the world
@@ -109,7 +109,7 @@ pub enum ResourceKind {
     // Mining resources
     Copper,
     Tin,
-    // Woodcutting resources  
+    // Woodcutting resources
     Wood,
 }
 
@@ -118,7 +118,7 @@ impl ResourceKind {
     pub fn display_name(&self) -> &'static str {
         match self {
             ResourceKind::Copper => "Copper rock",
-            ResourceKind::Tin => "Tin rock", 
+            ResourceKind::Tin => "Tin rock",
             ResourceKind::Wood => "Tree",
         }
     }
@@ -134,9 +134,9 @@ impl ResourceKind {
     /// Get the level required to gather this resource (RuneScape-like)
     pub fn required_level(&self) -> u8 {
         match self {
-            ResourceKind::Copper => 1,  // Level 1 mining in OSRS
-            ResourceKind::Tin => 1,     // Level 1 mining in OSRS
-            ResourceKind::Wood => 1,    // Level 1 woodcutting in OSRS
+            ResourceKind::Copper => 1, // Level 1 mining in OSRS
+            ResourceKind::Tin => 1,    // Level 1 mining in OSRS
+            ResourceKind::Wood => 1,   // Level 1 woodcutting in OSRS
         }
     }
 
@@ -144,8 +144,8 @@ impl ResourceKind {
     pub fn experience_per_item(&self) -> f32 {
         match self {
             ResourceKind::Copper => 17.5, // OSRS copper ore XP
-            ResourceKind::Tin => 17.5,     // OSRS tin ore XP  
-            ResourceKind::Wood => 25.0,    // OSRS normal logs XP
+            ResourceKind::Tin => 17.5,    // OSRS tin ore XP
+            ResourceKind::Wood => 25.0,   // OSRS normal logs XP
         }
     }
 
@@ -154,9 +154,9 @@ impl ResourceKind {
     /// Full inventory (28 slots) takes ~50-70 seconds to fill
     pub fn base_gather_rate(&self) -> f32 {
         match self {
-            ResourceKind::Copper => 0.45,  // Mining: 45 copper ore per 100 seconds (~51-70s for full inventory)
-            ResourceKind::Tin => 0.45,     // Mining: 45 tin ore per 100 seconds (~51-70s for full inventory)  
-            ResourceKind::Wood => 0.55,    // Woodcutting: 55 logs per 100 seconds (~51s for full inventory)
+            ResourceKind::Copper => 0.45, // Mining: 45 copper ore per 100 seconds (~51-70s for full inventory)
+            ResourceKind::Tin => 0.45, // Mining: 45 tin ore per 100 seconds (~51-70s for full inventory)
+            ResourceKind::Wood => 0.55, // Woodcutting: 55 logs per 100 seconds (~51s for full inventory)
         }
     }
 }
@@ -185,9 +185,9 @@ impl ItemId {
     pub fn max_stack_size(&self) -> u16 {
         match self {
             // Each slot holds exactly 1 resource (no stacking)
-            ItemId::CopperOre => 1,  // 1 copper ore per slot
-            ItemId::TinOre => 1,     // 1 tin ore per slot  
-            ItemId::Logs => 1,       // 1 log per slot
+            ItemId::CopperOre => 1, // 1 copper ore per slot
+            ItemId::TinOre => 1,    // 1 tin ore per slot
+            ItemId::Logs => 1,      // 1 log per slot
         }
     }
 
@@ -229,8 +229,8 @@ impl ItemStack {
 pub struct ResourceNode {
     pub kind: ResourceKind,
     pub remaining: u32,
-    pub gather_rate: f32,      // Items per second
-    pub gather_radius: f32,    // How close units need to be to gather
+    pub gather_rate: f32,   // Items per second
+    pub gather_radius: f32, // How close units need to be to gather
 }
 
 impl ResourceNode {
@@ -252,9 +252,7 @@ pub struct Inventory {
 
 impl Default for Inventory {
     fn default() -> Self {
-        Self {
-            slots: [None; 28],
-        }
+        Self { slots: [None; 28] }
     }
 }
 
@@ -329,8 +327,8 @@ pub struct Capacity {
 impl Default for Capacity {
     fn default() -> Self {
         Self {
-            max_slots: 28,   // OSRS-style 28 slots
-            max_stack: 1,    // 1 item per slot (no stacking)
+            max_slots: 28, // OSRS-style 28 slots
+            max_stack: 1,  // 1 item per slot (no stacking)
         }
     }
 }
@@ -338,9 +336,9 @@ impl Default for Capacity {
 /// State of gathering process
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GatherState {
-    Walking,     // Moving to resource node
-    Harvesting,  // Currently gathering
-    Full,        // Inventory is full, need to stop
+    Walking,    // Moving to resource node
+    Harvesting, // Currently gathering
+    Full,       // Inventory is full, need to stop
 }
 
 /// Component attached when a unit is ordered to gather resources
@@ -425,7 +423,7 @@ impl CollisionSize {
     pub fn new(size: Vec3) -> Self {
         Self { size }
     }
-    
+
     pub fn radius(&self) -> f32 {
         (self.size.x + self.size.z) * 0.25 // Approximate radius for circular collision
     }

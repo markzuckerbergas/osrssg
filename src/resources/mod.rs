@@ -1,5 +1,5 @@
-use bevy::prelude::*;
 use crate::components::{Controllable, Inventory};
+use bevy::prelude::*;
 
 /// Global game state
 #[derive(Resource, Default)]
@@ -88,10 +88,10 @@ pub struct GatheringConfig {
 impl Default for GatheringConfig {
     fn default() -> Self {
         Self {
-            default_gather_rate: 1.0,      // 1 resource per second base
-            default_gather_radius: 1.5,    // Close proximity like OSRS
-            max_stack_size: 28000,          // High stack limit like OSRS
-            gather_walk_speed: 1.0,         // Normal walk speed
+            default_gather_rate: 1.0,   // 1 resource per second base
+            default_gather_radius: 1.5, // Close proximity like OSRS
+            max_stack_size: 28000,      // High stack limit like OSRS
+            gather_walk_speed: 1.0,     // Normal walk speed
         }
     }
 }

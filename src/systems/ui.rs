@@ -29,8 +29,8 @@ fn setup_inventory_ui(commands: &mut Commands) {
                 ..default()
             },
             BackgroundColor(Color::srgb(0.15, 0.12, 0.08)), // Dark brown OSRS-style background
-            BorderColor::all(Color::srgb(0.6, 0.5, 0.3)), // Gold-ish border
-            GlobalZIndex(500), // Above most UI but below minimap
+            BorderColor::all(Color::srgb(0.6, 0.5, 0.3)),   // Gold-ish border
+            GlobalZIndex(500),                              // Above most UI but below minimap
             InventoryRoot,
             InventoryBorder,
             Name::new("InventoryRoot"),
@@ -56,7 +56,7 @@ fn setup_inventory_ui(commands: &mut Commands) {
 
         for col in 0..4 {
             let slot_index = row * 4 + col;
-            
+
             let slot_entity = commands
                 .spawn((
                     Node {
@@ -85,7 +85,10 @@ pub fn update_inventory_ui(
     mut inventory_events: MessageReader<InventoryChanged>,
     selected_units_query: Query<Entity, (With<Selected>, With<Controllable>)>,
     mut inventory_root_query: Query<&mut Node, (With<InventoryRoot>, Without<InventorySlot>)>,
-    mut inventory_slots_query: Query<(Entity, &InventorySlot, &mut BackgroundColor), With<InventorySlot>>,
+    mut inventory_slots_query: Query<
+        (Entity, &InventorySlot, &mut BackgroundColor),
+        With<InventorySlot>,
+    >,
     units_query: Query<&Inventory, With<Controllable>>,
     mut commands: Commands,
     mut last_selection_count: Local<usize>, // Track previous selection count to avoid spam
@@ -126,24 +129,25 @@ pub fn update_inventory_ui(
     // Show inventory if exactly one unit is selected and it has an inventory
     if current_selected_units.len() == 1 {
         let selected_unit = current_selected_units[0];
-        
+
         if let Ok(inventory) = units_query.get(selected_unit) {
             // Show the inventory UI
             inventory_root_node.display = Display::Flex;
-            
+
             // Update all inventory slots
-            for (slot_entity, inventory_slot, mut slot_bg_color) in inventory_slots_query.iter_mut() {
+            for (slot_entity, inventory_slot, mut slot_bg_color) in inventory_slots_query.iter_mut()
+            {
                 let slot_index = inventory_slot.slot_index;
-                
+
                 if let Some(item_stack) = inventory.slots[slot_index] {
                     // Slot has an item - change background color and add text
                     *slot_bg_color = BackgroundColor(Color::srgba(
                         item_stack.id.ui_color()[0],
-                        item_stack.id.ui_color()[1], 
+                        item_stack.id.ui_color()[1],
                         item_stack.id.ui_color()[2],
-                        0.3 // Semi-transparent item color
+                        0.3, // Semi-transparent item color
                     ));
-                    
+
                     // Add or update quantity text
                     // Note: In a more complete implementation, we'd track and update existing text entities
                     // For now, we'll just add text if quantity > 1
@@ -171,7 +175,7 @@ pub fn update_inventory_ui(
                     // Note: In a more complete implementation, we'd remove any existing text entities
                 }
             }
-            
+
             // Only log inventory updates when inventory actually changes, not every frame
             // info!("📦 Inventory UI updated for unit with {}/28 slots used", inventory.used_slots());
         } else {
@@ -181,14 +185,17 @@ pub fn update_inventory_ui(
     } else {
         // No units selected or multiple units selected - hide inventory UI
         inventory_root_node.display = Display::None;
-        
+
         // Only log when selection count changes to avoid spam
         let current_count = current_selected_units.len();
         if *last_selection_count != current_count {
             if current_count == 0 {
                 info!("📦 Inventory UI hidden (no selection)");
             } else {
-                info!("📦 Inventory UI hidden (selection: {} units)", current_count);
+                info!(
+                    "📦 Inventory UI hidden (selection: {} units)",
+                    current_count
+                );
             }
             *last_selection_count = current_count;
         }

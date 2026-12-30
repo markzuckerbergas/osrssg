@@ -149,10 +149,12 @@ pub fn handle_movement_command(
         // Use larger collision boxes to make resource nodes easier to click
         let resource_size = Vec3::new(1.2, 1.8, 1.2); // Generous size for all resource types
         if ray_box_intersection(ray, resource_transform.translation, resource_size) {
-            info!("🎯 Clicked on {} at ({:.1}, {:.1})", 
-                resource_node.kind.display_name(), 
-                resource_transform.translation.x, 
-                resource_transform.translation.z);
+            info!(
+                "🎯 Clicked on {} at ({:.1}, {:.1})",
+                resource_node.kind.display_name(),
+                resource_transform.translation.x,
+                resource_transform.translation.z
+            );
             clicked_resource = Some(resource_entity);
             break; // Take the first hit
         }
@@ -162,8 +164,12 @@ pub fn handle_movement_command(
     if let Some(resource_entity) = clicked_resource {
         let controllable_units: Vec<Entity> = selected_units.iter().collect();
         if !controllable_units.is_empty() {
-            info!("⛏️ Gather command: {} units targeting resource entity {:?}", controllable_units.len(), resource_entity);
-            
+            info!(
+                "⛏️ Gather command: {} units targeting resource entity {:?}",
+                controllable_units.len(),
+                resource_entity
+            );
+
             // Emit gather events for all selected controllable units
             for unit_entity in controllable_units {
                 gather_events.write(GatherEvent {
@@ -446,13 +452,15 @@ pub fn handle_drag_selection_complete(
         const SELECTION_TOLERANCE: f32 = 2.0; // pixels
         let expanded_rect = Rect::from_corners(
             Vec2::new(min_x - SELECTION_TOLERANCE, min_y - SELECTION_TOLERANCE),
-            Vec2::new(max_x + SELECTION_TOLERANCE, max_y + SELECTION_TOLERANCE)
+            Vec2::new(max_x + SELECTION_TOLERANCE, max_y + SELECTION_TOLERANCE),
         );
 
         info!(
             "📏 Expanded selection area: ({:.1}, {:.1}) to ({:.1}, {:.1}) (+{}px buffer)",
-            min_x - SELECTION_TOLERANCE, min_y - SELECTION_TOLERANCE,
-            max_x + SELECTION_TOLERANCE, max_y + SELECTION_TOLERANCE,
+            min_x - SELECTION_TOLERANCE,
+            min_y - SELECTION_TOLERANCE,
+            max_x + SELECTION_TOLERANCE,
+            max_y + SELECTION_TOLERANCE,
             SELECTION_TOLERANCE
         );
 
@@ -647,15 +655,16 @@ pub fn handle_double_click_selection(
             clicked_unit = Some(entity);
             break;
         }
-    }    if let Some(_clicked_entity) = clicked_unit {
+    }
+    if let Some(_clicked_entity) = clicked_unit {
         // Select all visible units of the same type
         // For now, we'll select all controllable units on screen (since we don't have unit types yet)
-        
+
         // Deselect current selection
         for entity in selected.iter() {
             commands.entity(entity).remove::<Selected>();
         }
-        
+
         let mut selected_count = 0;
         const MAX_SELECTION: usize = 40; // Selection limit
 

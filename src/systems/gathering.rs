@@ -62,11 +62,7 @@ pub fn issue_gather_task(
 
 /// Helper function to snap position to grid (copied from input.rs for consistency)
 fn snap_to_grid(position: Vec3) -> Vec3 {
-    Vec3::new(
-        position.x.round(),
-        position.y,
-        position.z.round(),
-    )
+    Vec3::new(position.x.round(), position.y, position.z.round())
 }
 
 /// System that processes the gathering state machine
@@ -75,13 +71,16 @@ fn snap_to_grid(position: Vec3) -> Vec3 {
 pub fn process_gathering_state_machine(
     time: Res<Time>,
     mut units: Query<(Entity, &Transform, &mut GatherTask, &mut Inventory), With<Controllable>>,
-    mut resource_nodes: Query<(&mut ResourceNode, &Transform), (With<ResourceNode>, Without<Controllable>)>,
+    mut resource_nodes: Query<
+        (&mut ResourceNode, &Transform),
+        (With<ResourceNode>, Without<Controllable>),
+    >,
     mut inventory_events: MessageWriter<InventoryChanged>,
     mut commands: Commands,
 ) {
     // Group units by their target resource for optimized processing
     let mut resource_gatherers: HashMap<Entity, Vec<Entity>> = HashMap::new();
-    
+
     // First pass: collect all units targeting each resource
     for (unit_entity, _, gather_task, _) in units.iter() {
         resource_gatherers
@@ -89,10 +88,11 @@ pub fn process_gathering_state_machine(
             .or_insert_with(Vec::new)
             .push(unit_entity);
     }
-    
+
     // Second pass: process each resource with its gatherers
     for (resource_entity, unit_entities) in resource_gatherers.iter() {
-        let Ok((mut resource_node, resource_transform)) = resource_nodes.get_mut(*resource_entity) else {
+        let Ok((mut resource_node, resource_transform)) = resource_nodes.get_mut(*resource_entity)
+        else {
             // Resource node no longer exists, remove gather tasks for all units targeting it
             for &unit_entity in unit_entities {
                 commands.entity(unit_entity).remove::<GatherTask>();
@@ -102,11 +102,15 @@ pub fn process_gathering_state_machine(
 
         // Process each unit targeting this resource
         for &unit_entity in unit_entities {
-            let Ok((_, unit_transform, mut gather_task, mut inventory)) = units.get_mut(unit_entity) else {
+            let Ok((_, unit_transform, mut gather_task, mut inventory)) =
+                units.get_mut(unit_entity)
+            else {
                 continue;
             };
 
-            let distance = unit_transform.translation.distance(resource_transform.translation);
+            let distance = unit_transform
+                .translation
+                .distance(resource_transform.translation);
 
             match gather_task.state {
                 GatherState::Walking => {
@@ -122,7 +126,7 @@ pub fn process_gathering_state_machine(
                         );
                     }
                 }
-                
+
                 GatherState::Harvesting => {
                     // Check if we're still in range
                     if distance > resource_node.gather_radius {
@@ -150,41 +154,43 @@ pub fn process_gathering_state_machine(
 
                     // Process gathering timer
                     gather_task.timer.tick(time.delta());
-                    
+
                     if gather_task.timer.just_finished() {
                         // Always gather exactly 1 item when timer finishes (gather_rate controls timing, not amount)
                         let gather_amount = 1_u16.min(resource_node.remaining as u16);
-                        
+
                         if gather_amount > 0 && resource_node.remaining > 0 {
                             // Convert resource type to item
                             let item_id = ItemId::from(resource_node.kind);
-                            
+
                             // Add to inventory (respecting stacking rules)
                             let max_stack = item_id.max_stack_size();
                             let added = inventory.add_items(item_id, gather_amount, max_stack);
-                            
+
                             if added > 0 {
                                 // Reduce resource node remaining (shared resource pool)
-                                resource_node.remaining = resource_node.remaining.saturating_sub(added as u32);
-                                
+                                resource_node.remaining =
+                                    resource_node.remaining.saturating_sub(added as u32);
+
                                 // Emit inventory changed event
-                                inventory_events.write(InventoryChanged {
-                                    unit: unit_entity,
-                                });
-                                
+                                inventory_events.write(InventoryChanged { unit: unit_entity });
+
                                 info!(
-                                    "⛏️ Gathered {} {} (remaining: {}, inventory: {}/28 slots)", 
+                                    "⛏️ Gathered {} {} (remaining: {}, inventory: {}/28 slots)",
                                     added,
                                     resource_node.kind.display_name(),
                                     resource_node.remaining,
                                     inventory.used_slots()
                                 );
-                                
+
                                 // Check if resource is now completely depleted after gathering
                                 if resource_node.remaining == 0 {
-                                    info!("💀 Resource {} completely depleted - despawning entity", resource_node.kind.display_name());
+                                    info!(
+                                        "💀 Resource {} completely depleted - despawning entity",
+                                        resource_node.kind.display_name()
+                                    );
                                     commands.entity(*resource_entity).despawn();
-                                    
+
                                     // Remove gather tasks from all units targeting this resource
                                     for &worker_entity in unit_entities {
                                         commands.entity(worker_entity).remove::<GatherTask>();
@@ -192,14 +198,21 @@ pub fn process_gathering_state_machine(
                                     break; // Exit early since resource is gone
                                 }
                             } else {
-                                warn!("⚠️ Failed to add {} {} to inventory (inventory full?)", gather_amount, item_id.display_name());
+                                warn!(
+                                    "⚠️ Failed to add {} {} to inventory (inventory full?)",
+                                    gather_amount,
+                                    item_id.display_name()
+                                );
                             }
                         } else {
-                            warn!("⚠️ Gather amount is 0 for {}", resource_node.kind.display_name());
+                            warn!(
+                                "⚠️ Gather amount is 0 for {}",
+                                resource_node.kind.display_name()
+                            );
                         }
                     }
                 }
-                
+
                 GatherState::Full => {
                     // Unit is idle with full inventory - wait for player command
                     // Could add visual feedback here (different animation, etc.)

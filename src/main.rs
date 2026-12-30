@@ -21,7 +21,7 @@ fn main() {
                 setup_animations, // Animation system
                 setup_minimap,    // Minimap UI
                 setup_game_ui,    // Main game UI
-                spawn_resources,  // Resource nodes (must run after setup_scene for collision avoidance)
+                spawn_resources, // Resource nodes (must run after setup_scene for collision avoidance)
             ),
         )
         .add_systems(
@@ -39,15 +39,12 @@ fn main() {
                     handle_movement_command,
                     issue_gather_task, // Process gather events right after movement commands
                 ),
-                
                 // === MOVEMENT PHASE ===
-                move_units, // Update positions first
+                move_units,                // Update positions first
                 maintain_ground_clearance, // Prevent clipping through ground
-                
                 // === ECONOMY PHASE ===
                 // Process economic activities after movement is complete
                 process_gathering_state_machine,
-                
                 // === UI & VISUALS PHASE ===
                 // Animation
                 (setup_animation_players, animate_units),
