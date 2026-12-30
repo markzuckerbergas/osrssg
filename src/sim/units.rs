@@ -123,6 +123,15 @@ impl Mover {
         self.set_goal(None);
     }
 
+    /// Stands on a cell from now on, without walking there.
+    pub fn place(&mut self, at: IVec2) {
+        self.halt();
+        self.carry = 0;
+        self.prev = cell_centre(at);
+        self.curr = self.prev;
+        self.face = None;
+    }
+
     fn set_goal(&mut self, goal: Option<NavGoal>) {
         self.goal = goal;
         self.path.clear();

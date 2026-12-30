@@ -8,11 +8,12 @@ use super::{
     FrameSet,
 };
 use crate::sim::{
-    defs::ItemId,
+    defs::{ItemId, RecipeId},
     grid::world_to_cell,
     items::Bag,
     orders::{IssueOrder, Order},
     units::{Activity, Character, PickBox},
+    world::Building,
 };
 
 /// Pixels the mouse may move between press and release and still count as a click.
@@ -28,6 +29,8 @@ pub enum HudAction {
     BagSlot(usize),
     /// Left: take one. Right: take as many as fit.
     BankItem(ItemId),
+    /// Left: make one. Right: make as many as there is material for.
+    Recipe(RecipeId),
     /// Select, or look at the character if it is already the selected one.
     PartyCard(u8),
     Minimap,
@@ -40,6 +43,10 @@ pub struct Hovered {
     pub button: Option<HudAction>,
     pub ground: Option<Vec2>,
 }
+
+/// The station whose list of things to make is on the screen.
+#[derive(Resource, Default, Clone, Copy, PartialEq, Debug)]
+pub struct OpenStation(pub Option<Entity>);
 
 /// The rectangle being dragged, in window pixels.
 #[derive(Resource, Default)]
@@ -54,6 +61,7 @@ pub struct OrderGiven {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Hovered>()
         .init_resource::<Drag>()
+        .init_resource::<OpenStation>()
         .add_message::<OrderGiven>()
         .add_systems(PostStartup, select_first)
         .add_systems(
@@ -131,8 +139,12 @@ fn press_keys(
     keys: Res<ButtonInput<KeyCode>>,
     crew: Crew,
     mut focus: ResMut<CameraFocus>,
+    mut open: ResMut<OpenStation>,
     mut orders: MessageWriter<IssueOrder>,
 ) {
+    if keys.just_pressed(KeyCode::Escape) {
+        open.0 = None;
+    }
     for (key, index) in [(KeyCode::Digit1, 0), (KeyCode::Digit2, 1)] {
         if keys.just_pressed(key) {
             select_or_centre(&mut commands, &crew, &mut focus, index);
@@ -186,12 +198,18 @@ fn click_world(
     keys: Res<ButtonInput<KeyCode>>,
     hovered: Res<Hovered>,
     crew: Crew,
+    buildings: Query<&Building>,
+    mut open: ResMut<OpenStation>,
     mut start: Local<Option<Vec2>>,
     mut drag: ResMut<Drag>,
     mut orders: MessageWriter<IssueOrder>,
     mut given: MessageWriter<OrderGiven>,
 ) {
     let cursor = window.cursor_position();
+    if hovered.ground.is_some() && buttons.any_just_pressed([MouseButton::Left, MouseButton::Right])
+    {
+        open.set_if_neq(OpenStation(None));
+    }
     if buttons.just_pressed(MouseButton::Left) {
         *start = cursor.filter(|_| hovered.ground.is_some());
     }
@@ -239,6 +257,14 @@ fn click_world(
         if units.is_empty() {
             return;
         }
+        let choice = |e: &Entity| {
+            let station = buildings.get(*e);
+            station.is_ok_and(|b| b.kind.def().recipes.len() > 1)
+        };
+        if let Some(station) = hovered.thing.filter(choice) {
+            open.0 = Some(station);
+            return;
+        }
         let order = match hovered.thing {
             Some(target) => Order::Interact { target },
             None => Order::Move {
@@ -256,6 +282,7 @@ fn click_hud(
     hovered: Res<Hovered>,
     crew: Crew,
     bags: Query<&Bag>,
+    open: Res<OpenStation>,
     mut focus: ResMut<CameraFocus>,
     mut orders: MessageWriter<IssueOrder>,
 ) {
@@ -272,6 +299,20 @@ fn click_hud(
             None
         }
         HudAction::Minimap => None, // handled where the map is drawn
+        HudAction::Recipe(recipe) => {
+            // Work at a station is for everybody selected, like a click on the station itself.
+            if let Some(station) = open.0 {
+                orders.write(IssueOrder {
+                    units: selection(&crew),
+                    order: Order::Craft {
+                        station,
+                        recipe,
+                        count: if left { 1 } else { u32::MAX },
+                    },
+                });
+            }
+            None
+        }
         HudAction::BankItem(item) => Some(Order::Take {
             item,
             count: if left { 1 } else { u32::MAX },

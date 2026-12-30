@@ -16,7 +16,7 @@ pub mod world;
 
 use bevy::prelude::*;
 
-use defs::{ItemId, RecipeId, ResourceKind};
+use defs::{ItemId, RecipeId, ToolKind};
 use orders::UnitOrder;
 use skills::Skill;
 use units::{Activity, Held, Mover};
@@ -58,7 +58,8 @@ impl Milestones {
 /// Why an order was not carried out.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Refusal {
-    NeedsTool(ItemId),
+    NeedsTool(ToolKind),
+    NeedsLevel(Skill, u32),
     NeedsInputs(RecipeId),
     BagFull,
     NotInBank,
@@ -92,6 +93,10 @@ pub enum Feedback {
         level: u32,
     },
     Down {
+        unit: Entity,
+    },
+    /// A wild animal has started to chase this character.
+    Hunted {
         unit: Entity,
     },
     Refused {
@@ -142,11 +147,13 @@ pub fn sim_plugin(app: &mut App) {
                     work::gather,
                     work::craft,
                     world::regrow,
-                    world::refill_herd,
+                    world::refill_herds,
                 )
                     .chain()
                     .in_set(SimSet::Economy),
-                combat::fight.in_set(SimSet::Combat),
+                (combat::prowl, combat::fight)
+                    .chain()
+                    .in_set(SimSet::Combat),
                 derive_activity.in_set(SimSet::Activity),
             ),
         );
@@ -176,10 +183,11 @@ fn derive_activity(
                 phase: GatherPhase::Swing { .. },
                 ..
             } => {
-                in_hand = Some(kind.def().tool);
-                match kind {
-                    ResourceKind::Tree => Activity::Chop,
-                    ResourceKind::CopperRock | ResourceKind::TinRock => Activity::Mine,
+                let tool = kind.def().tool;
+                in_hand = bag.tool(tool).map(|(item, _)| item);
+                match tool {
+                    ToolKind::Hatchet => Activity::Chop,
+                    ToolKind::Pickaxe => Activity::Mine,
                 }
             }
             UnitOrder::Craft {

@@ -119,7 +119,10 @@ fn spawn_floats(
                 let line = format!("{name}: {} level {level}!", skill.name());
                 (unit, line, 19.0, Color::srgb(1.0, 0.84, 0.36))
             }
-            Feedback::Swing { .. } | Feedback::Down { .. } | Feedback::Refused { .. } => continue,
+            Feedback::Swing { .. }
+            | Feedback::Down { .. }
+            | Feedback::Hunted { .. }
+            | Feedback::Refused { .. } => continue,
         };
         let Ok((at, kind, _)) = units.get(unit) else {
             continue;

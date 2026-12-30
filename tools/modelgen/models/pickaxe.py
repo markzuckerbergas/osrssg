@@ -77,10 +77,13 @@ def upright():
     return m
 
 
+# The first tool is bronze, the better one iron: same shape, other metal.
+
+
 @register("pickaxe", kind="item")
 def build():
     return kit.ground(
-        upright(),
+        kit.recast(upright(), kit.BRONZE),
         GRIP_Y,
         HELD_SCALE,
         notes="lying flat; the mining tool. In a hand use pickaxe_held.glb, or this file with attach.grip and held_scale.",
@@ -93,10 +96,35 @@ def build():
 @register("pickaxe_held", kind="item")
 def build_held():
     return kit.held(
-        upright(),
+        kit.recast(upright(), kit.BRONZE),
         GRIP_Y,
         HELD_SCALE,
         notes="in-hand pickaxe: origin at the grip, shaft along +Y with the head at the top; the head runs along Z with one point at +Z (the striking one) and one at -Z, both curving down towards the hand",
         strikes=STRIKES,
         ground_name="pickaxe",
+    )
+
+
+@register("iron_pickaxe", kind="item")
+def build_iron():
+    return kit.ground(
+        upright(),
+        GRIP_Y,
+        HELD_SCALE,
+        notes="lying flat; the mining tool. In a hand use iron_pickaxe_held.glb, or this file with attach.grip and held_scale.",
+        strikes=STRIKES,
+        icon_pitch=62.0,
+        yaw=GROUND_YAW,
+    )
+
+
+@register("iron_pickaxe_held", kind="item")
+def build_iron_held():
+    return kit.held(
+        upright(),
+        GRIP_Y,
+        HELD_SCALE,
+        notes="in-hand pickaxe: origin at the grip, shaft along +Y with the head at the top; the head runs along Z with one point at +Z (the striking one) and one at -Z, both curving down towards the hand",
+        strikes=STRIKES,
+        ground_name="iron_pickaxe",
     )

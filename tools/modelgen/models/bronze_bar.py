@@ -11,8 +11,7 @@ from . import _itemkit as kit
 LENGTH, WIDTH, HEIGHT = 0.64, 0.34, 0.19
 
 
-@register("bronze_bar", kind="item")
-def build():
+def ingot():
     # A four-sided lathe is a box with any profile; squash makes it oblong.
     k = 0.7071  # corner radius of a square that is 1 across
     m = shapes.lathe(
@@ -29,4 +28,15 @@ def build():
     m.paint("bronze_dark", lambda f: HEIGHT * 0.25 < f.centroid()[1] < HEIGHT * 0.6 and abs(f.normal()[0]) > 0.5)
     m.paint(palette.shade("bronze_dark", 0.82), lambda f: f.centroid()[1] < HEIGHT * 0.25)
     m.set_vary(0.04)
-    return kit.resting(m, "bronze ingot: smelted from copper ore and tin ore, smithed into a bronze sword", icon_view=(-38.0, 38.0), yaw=22.0)
+    return m
+
+
+@register("bronze_bar", kind="item")
+def build():
+    return kit.resting(ingot(), "bronze ingot: smelted from copper ore and tin ore, smithed into a bronze sword", icon_view=(-38.0, 38.0), yaw=22.0)
+
+
+@register("iron_bar", kind="item")
+def build_iron():
+    metal = {**kit.IRON, palette.mix("bronze", "bronze_dark", 0.45): "iron", palette.shade("bronze_dark", 0.82): "iron_dark"}
+    return kit.resting(kit.recast(ingot(), metal), "iron ingot: smelted from iron ore and coal", icon_view=(-38.0, 38.0), yaw=22.0)

@@ -15,14 +15,14 @@ use super::{
     FrameSet,
 };
 use crate::sim::{
-    defs::VisualId,
+    defs::{UnitKind, VisualId},
     grid::{cells_of, gap, Grid},
     units::{Character, Footprint, Tile},
     vision::Vision,
     world::{Building, ResourceNode},
 };
 
-const PIXELS: usize = 96;
+const PIXELS: usize = 176;
 const SIDE: f32 = 176.0;
 const MARGIN: f32 = 10.0;
 /// Drawn ten times a second; nothing on it moves faster than that shows.
@@ -118,7 +118,7 @@ fn draw(
     mut images: ResMut<Assets<Image>>,
     nodes: Query<(&Shown, &Footprint), With<ResourceNode>>,
     buildings: Query<&Footprint, With<Building>>,
-    units: Query<(&Tile, Option<&Character>)>,
+    units: Query<(&Tile, &UnitKind, Option<&Character>)>,
     vision: Res<Vision>,
     mut cells: Local<Vec<[u8; 3]>>,
 ) {
@@ -135,6 +135,8 @@ fn draw(
             VisualId::Tree => [38, 84, 40],
             VisualId::RockCopper => [214, 128, 66],
             VisualId::RockTin => [196, 204, 212],
+            VisualId::RockIron => [176, 62, 44],
+            VisualId::RockCoal => [30, 28, 34],
             _ => [92, 88, 74], // used up
         };
     }
@@ -174,15 +176,16 @@ fn draw(
     }
     let on_picture = |p: Vec2| {
         let p = (p * PIXELS as f32).as_ivec2();
-        let inside = p.min_element() >= 1 && p.max_element() < PIXELS as i32 - 1;
+        let inside = p.min_element() >= 2 && p.max_element() < PIXELS as i32 - 2;
         inside.then_some((p.x as usize, p.y as usize))
     };
-    for (tile, character) in units.iter().filter(|(t, _)| vision.is_visible(t.0)) {
+    for (tile, kind, character) in units.iter().filter(|(t, ..)| vision.is_visible(t.0)) {
         if let Some((x, y)) = on_picture(to_picture(tile.0.as_vec2() + 0.5, size)) {
             let (colour, r) = match character {
-                Some(c) if c.index == 0 => ([90, 160, 255], 1),
-                Some(_) => ([255, 96, 80], 1),
-                None => ([250, 244, 232], 0),
+                Some(c) if c.index == 0 => ([90, 160, 255], 2),
+                Some(_) => ([255, 96, 80], 2),
+                None if kind.def().aggro > 0 => ([255, 220, 60], 1),
+                None => ([250, 244, 232], 1),
             };
             for y in y - r..=y + r {
                 for x in x - r..=x + r {

@@ -5,15 +5,15 @@ use std::collections::HashMap;
 use bevy::{prelude::*, time::TimeUpdateStrategy};
 use osrssg::sim::{
     combat::Vitals,
-    defs::{BuildingKind, ItemId, ResourceKind, UnitKind},
-    grid::{cell_centre, Grid},
+    defs::{BuildingKind, ItemId, RecipeId, ResourceKind, ToolKind, UnitKind},
+    grid::{self, cell_centre, Grid},
     items::{Bag, Bank, GroundItem},
-    orders::{IssueOrder, Order, UnitOrder},
+    orders::{AfterFight, IssueOrder, Order, UnitOrder},
     sim_plugin,
-    skills::{Skill, Skills},
+    skills::{xp_for_level, Skill, Skills},
     units::{Character, Footprint, Mover, Tile},
     vision::Vision,
-    world::{Building, MapSpec, ResourceNode, Roam},
+    world::{Building, Herds, MapSpec, ResourceNode, Roam},
     Feedback, Milestones, Refusal,
 };
 use rand::{rngs::ChaCha8Rng, RngExt, SeedableRng};
@@ -92,7 +92,7 @@ impl Game {
     }
 
     fn cow(&mut self) -> Entity {
-        self.find::<Roam>(|_| true).unwrap()
+        self.find::<UnitKind>(|k| *k == UnitKind::Cow).unwrap()
     }
 
     fn get<C: Component + Clone>(&mut self, e: Entity) -> C {
@@ -114,6 +114,45 @@ impl Game {
         for _ in 0..n {
             assert!(self.world().get_mut::<Bag>(unit).unwrap().add(item));
         }
+    }
+
+    /// The one pickaxe of the map, without the walk to it.
+    fn give_pickaxe(&mut self, unit: Entity) {
+        let lying = self.ground(ItemId::Pickaxe).unwrap();
+        self.world().despawn(lying);
+        self.give(unit, ItemId::Pickaxe, 1);
+    }
+
+    fn train(&mut self, unit: Entity, skill: Skill, level: u32) {
+        let mut skills = self.world().get_mut::<Skills>(unit).unwrap();
+        let missing = xp_for_level(level) - skills.xp(skill);
+        skills.add(skill, missing);
+    }
+
+    /// Puts a unit somewhere else, without the walk.
+    fn put(&mut self, unit: Entity, at: IVec2) {
+        let from = self.get::<Tile>(unit).0;
+        let mut grid = self.world().resource_mut::<Grid>();
+        assert!(grid.claim(at, unit), "{at} is taken");
+        grid.release(from, unit);
+        let mut e = self.world().entity_mut(unit);
+        e.get_mut::<Tile>().unwrap().0 = at;
+        e.get_mut::<Mover>().unwrap().place(at);
+    }
+
+    /// A free cell `d` cells from the middle of the first wolf field, on the side of the house.
+    fn near_wolves(&mut self, d: i32) -> IVec2 {
+        let herds = self.world().resource::<Herds>().0.clone();
+        let field = herds.iter().find(|h| h.kind == UnitKind::Wolf).unwrap();
+        let middle = field.min + field.size / 2;
+        let grid = self.world().resource::<Grid>();
+        let home = (grid.size() / 2 - middle).as_vec2().normalize();
+        let wanted = middle + (home * d as f32).as_ivec2();
+        (0..5)
+            .flat_map(|r| (-r..=r).flat_map(move |y| (-r..=r).map(move |x| IVec2::new(x, y))))
+            .map(|o| wanted + o)
+            .find(|c| grid.is_free(*c))
+            .unwrap()
     }
 
     fn count(&mut self, unit: Entity, item: ItemId) -> u32 {
@@ -275,9 +314,9 @@ fn trees_need_the_hatchet_and_rocks_the_pickaxe() {
     let a = g.character(0);
     let hatchet = g.ground(ItemId::Hatchet).unwrap();
     for (kind, tool) in [
-        (ResourceKind::Tree, ItemId::Hatchet),
-        (ResourceKind::CopperRock, ItemId::Pickaxe),
-        (ResourceKind::TinRock, ItemId::Pickaxe),
+        (ResourceKind::Tree, ToolKind::Hatchet),
+        (ResourceKind::CopperRock, ToolKind::Pickaxe),
+        (ResourceKind::TinRock, ToolKind::Pickaxe),
     ] {
         let node = g.node(kind, a);
         g.click(a, node);
@@ -292,7 +331,7 @@ fn trees_need_the_hatchet_and_rocks_the_pickaxe() {
     g.click(a, rock);
     g.tick();
     g.tick();
-    assert_eq!(g.refused(a), Some(Refusal::NeedsTool(ItemId::Pickaxe)));
+    assert_eq!(g.refused(a), Some(Refusal::NeedsTool(ToolKind::Pickaxe)));
     let tree = g.node(ResourceKind::Tree, a);
     g.click(a, tree);
     g.until("logs", 2000, |g| g.count(a, ItemId::Logs) > 0);
@@ -324,7 +363,7 @@ fn a_move_order_ends_gathering_for_good() {
     let tree = g.node(ResourceKind::Tree, a);
     g.click(a, tree);
     g.until("chopping", 2000, |g| g.count(a, ItemId::Logs) > 1);
-    let to = IVec2::new(24, 32);
+    let to = IVec2::new(48, 56);
     g.order(a, Order::Move { to });
     g.until("arrived", 1000, |g| {
         g.is_idle(a) && g.get::<Tile>(a).0 == to
@@ -465,6 +504,10 @@ fn a_knocked_out_character_gets_up_with_its_bag() {
     g.until("up", 260, |g| g.is_idle(a));
     let vitals: Vitals = g.get(a);
     assert_eq!(vitals.hp, vitals.max_hp / 2);
+    let house = g.building(BuildingKind::House);
+    let house: Footprint = g.get(house);
+    let d = grid::gap(g.get::<Tile>(a).0, house.min, house.size);
+    assert!(d.max_element() <= 2, "it wakes up at the house");
     assert_eq!(g.count(a, ItemId::BronzeBar), 3);
 }
 
@@ -484,7 +527,7 @@ fn killed_cows_are_replaced() {
     g.order(
         a,
         Order::Move {
-            to: IVec2::new(24, 30),
+            to: IVec2::new(48, 54),
         },
     );
     g.until("herd is back", 1500, |g| herd(g) == before);
@@ -524,11 +567,11 @@ fn an_order_outside_the_map_ends_at_its_edge() {
     g.order(
         a,
         Order::Move {
-            to: IVec2::new(-20, 90),
+            to: IVec2::new(-20, 190),
         },
     );
-    g.until("at the corner", 1500, |g| {
-        g.get::<Tile>(a).0 == IVec2::new(0, 47)
+    g.until("at the corner", 2500, |g| {
+        g.get::<Tile>(a).0 == IVec2::new(0, 95)
     });
 }
 
@@ -536,8 +579,8 @@ fn an_order_outside_the_map_ends_at_its_edge() {
 fn land_is_black_until_seen_and_grey_when_left() {
     let mut g = Game::new(7);
     let a = g.character(0);
-    let far = IVec2::new(4, 40);
-    let house = IVec2::new(24, 24);
+    let far = IVec2::new(28, 64);
+    let house = IVec2::new(48, 48);
     let look = |g: &mut Game, c| {
         let vision = g.world().resource::<Vision>();
         (vision.is_explored(c), vision.is_visible(c))
@@ -584,6 +627,218 @@ fn a_gatherer_does_not_know_about_trees_nobody_has_seen() {
     }
 }
 
+#[test]
+fn iron_and_coal_lie_far_from_home_and_every_field_has_wolves() {
+    for seed in 0..20 {
+        let mut g = Game::new(seed);
+        let world = g.world();
+        let middle = world.resource::<Grid>().size() / 2;
+        let herds = world.resource::<Herds>().0.clone();
+        let mut counts: HashMap<ResourceKind, u32> = HashMap::new();
+        let mut q = world.query::<(&ResourceNode, &Footprint)>();
+        for (node, at) in q.iter(world) {
+            *counts.entry(node.kind).or_default() += 1;
+            let d = (at.min - middle).abs().max_element();
+            match node.kind {
+                ResourceKind::IronRock | ResourceKind::CoalRock => assert!(d >= 24, "{d}"),
+                ResourceKind::CopperRock | ResourceKind::TinRock => {
+                    assert!(d <= 24, "{d}");
+                    for h in herds.iter().filter(|h| h.kind == UnitKind::Wolf) {
+                        let d = (at.min - (h.min + h.size / 2)).abs().max_element();
+                        assert!(d > UnitKind::Wolf.def().leash, "seed {seed}: among wolves");
+                    }
+                }
+                ResourceKind::Tree => {}
+            }
+        }
+        assert_eq!(counts[&ResourceKind::IronRock], 12, "seed {seed}");
+        assert_eq!(counts[&ResourceKind::CoalRock], 12, "seed {seed}");
+        assert_eq!(counts[&ResourceKind::CopperRock], 12, "seed {seed}");
+        let mut q = world.query::<(&UnitKind, &Tile)>();
+        let wolves = q.iter(world).filter(|(k, _)| **k == UnitKind::Wolf);
+        assert_eq!(wolves.count(), 9);
+        assert_eq!(herds.len(), 4);
+    }
+}
+
+#[test]
+fn iron_needs_skill_to_mine_and_to_forge() {
+    let mut g = Game::new(7);
+    let a = g.character(0);
+    g.give(a, ItemId::Pickaxe, 1);
+    let rock = g.node(ResourceKind::IronRock, a);
+    g.click(a, rock);
+    g.tick();
+    g.tick();
+    let why = Some(Refusal::NeedsLevel(Skill::Mining, 7));
+    assert_eq!(g.refused(a), why);
+    g.train(a, Skill::Mining, 7);
+    g.click(a, rock);
+    g.tick();
+    g.tick();
+    assert!(matches!(g.get(a), UnitOrder::Gather { .. }));
+
+    g.give(a, ItemId::IronBar, 3);
+    let station = g.building(BuildingKind::Anvil);
+    let order = Order::Craft {
+        station,
+        recipe: RecipeId::IronSword,
+        count: 1,
+    };
+    g.order(a, order);
+    g.tick();
+    g.tick();
+    let why = Some(Refusal::NeedsLevel(Skill::Smithing, 7));
+    assert_eq!(g.refused(a), why);
+    g.train(a, Skill::Smithing, 7);
+    g.order(a, order);
+    g.until("iron sword", 1500, |g| g.count(a, ItemId::IronSword) == 1);
+    assert_eq!(g.get::<Bag>(a).weapon(), Some(ItemId::IronSword));
+}
+
+/// From the field to the sword: mine far away, bank, smelt and forge.
+#[test]
+fn iron_can_be_fetched_and_forged() {
+    let mut g = Game::new(7);
+    let a = g.character(0);
+    for (skill, level) in [
+        (Skill::Mining, 12),
+        (Skill::Smithing, 7),
+        (Skill::Attack, 12),
+        (Skill::Strength, 12),
+        (Skill::Defence, 12),
+    ] {
+        g.train(a, skill, level);
+    }
+    g.give_pickaxe(a);
+    g.give(a, ItemId::BronzeSword, 1);
+    g.give(a, ItemId::CookedMeat, 8);
+    for (kind, item) in [
+        (ResourceKind::IronRock, ItemId::IronOre),
+        (ResourceKind::CoalRock, ItemId::Coal),
+    ] {
+        g.until("ore", 12_000, |g| {
+            if g.is_idle(a) {
+                let rock = g.node(kind, a);
+                g.click(a, rock);
+            }
+            g.count(a, item) >= 3
+        });
+        let house = g.building(BuildingKind::House);
+        g.click(a, house);
+        g.until("banked", 3000, |g| g.banked(item) >= 3);
+    }
+    let furnace = g.building(BuildingKind::Furnace);
+    g.click(a, furnace);
+    g.until("bars", 3000, |g| g.count(a, ItemId::IronBar) >= 3);
+    let station = g.building(BuildingKind::Anvil);
+    g.order(
+        a,
+        Order::Craft {
+            station,
+            recipe: RecipeId::IronSword,
+            count: 1,
+        },
+    );
+    g.until("iron sword", 1500, |g| g.count(a, ItemId::IronSword) == 1);
+    g.check();
+}
+
+#[test]
+fn a_station_makes_as_many_as_ordered() {
+    let mut g = Game::new(7);
+    let a = g.character(0);
+    g.give(a, ItemId::BronzeBar, 12);
+    let station = g.building(BuildingKind::Anvil);
+    let house = g.building(BuildingKind::House);
+    g.click(a, house);
+    g.until("stored", 500, |g| g.banked(ItemId::BronzeBar) == 12);
+    let one = Order::Craft {
+        station,
+        recipe: RecipeId::BronzeSword,
+        count: 1,
+    };
+    g.order(a, one);
+    g.until("fetched", 500, |g| g.count(a, ItemId::BronzeBar) > 0);
+    assert_eq!(g.count(a, ItemId::BronzeBar), 2, "no more than it needs");
+    g.order(a, one);
+    g.order(a, one);
+    g.until("done", 3000, |g| g.is_idle(a));
+    assert_eq!(g.count(a, ItemId::BronzeSword), 3);
+    assert_eq!(g.everywhere(ItemId::BronzeBar), 6);
+}
+
+#[test]
+fn wolves_attack_whoever_comes_close_and_give_up_far_from_home() {
+    let mut g = Game::new(7);
+    let (a, b) = (g.character(0), g.character(1));
+    g.world().get_mut::<Vitals>(a).unwrap().hp = 20;
+    let at = g.near_wolves(5);
+    g.put(a, at);
+    let chased = |g: &mut Game, whom| {
+        let world = g.world();
+        let mut q = world.query::<(&UnitKind, &UnitOrder)>();
+        q.iter(world)
+            .filter(|(k, o)| {
+                **k == UnitKind::Wolf
+                    && matches!(o, UnitOrder::Attack { target, .. } if *target == whom)
+            })
+            .count()
+    };
+    g.until("noticed", 400, |g| chased(g, a) > 0);
+    assert!(g
+        .heard
+        .iter()
+        .any(|f| matches!(f, Feedback::Hunted { unit } if *unit == a)));
+    let home = g.get::<Tile>(b).0 + IVec2::new(0, 2);
+    g.order(a, Order::Move { to: home });
+    g.until("home", 1500, |g| g.get::<Tile>(a).0 == home);
+    assert!(g.get::<Vitals>(a).hp > 0, "one can run from a wolf");
+    g.until("given up", 400, |g| chased(g, a) == 0);
+    g.until("back in the field", 1500, |g| {
+        let world = g.world();
+        let mut q = world.query::<(&UnitKind, &Tile, &Roam)>();
+        q.iter(world)
+            .filter(|(k, ..)| **k == UnitKind::Wolf)
+            .all(|(_, t, r)| (t.0 - r.home).abs().max_element() <= 8)
+    });
+    g.check();
+}
+
+#[test]
+fn an_attacked_gatherer_fights_and_goes_back_to_work() {
+    let mut g = Game::new(7);
+    let a = g.character(0);
+    for skill in [
+        Skill::Mining,
+        Skill::Attack,
+        Skill::Strength,
+        Skill::Defence,
+    ] {
+        g.train(a, skill, 25);
+    }
+    g.give_pickaxe(a);
+    g.give(a, ItemId::IronSword, 1);
+    let at = g.near_wolves(3);
+    g.put(a, at);
+    let rock = g.node(ResourceKind::CoalRock, a);
+    g.click(a, rock);
+    g.until("defends itself", 2000, |g| {
+        matches!(
+            g.get(a),
+            UnitOrder::Attack {
+                after: AfterFight::Gather { .. },
+                ..
+            }
+        )
+    });
+    g.until("works again", 3000, |g| {
+        matches!(g.get(a), UnitOrder::Gather { .. })
+    });
+    g.until("coal", 3000, |g| g.count(a, ItemId::Coal) > 0);
+    g.check();
+}
+
 fn random_order(rng: &mut ChaCha8Rng, g: &mut Game) -> Order {
     let targets: Vec<Entity> = {
         let world = g.world();
@@ -593,10 +848,15 @@ fn random_order(rng: &mut ChaCha8Rng, g: &mut Game) -> Order {
         all
     };
     let item = ItemId::ALL[rng.random_range(0..ItemId::ALL.len())];
-    match rng.random_range(0..12) {
+    match rng.random_range(0..13) {
+        12 => Order::Craft {
+            station: targets[rng.random_range(0..targets.len())],
+            recipe: RecipeId::ALL[rng.random_range(0..RecipeId::ALL.len())],
+            count: rng.random_range(0..4),
+        },
         0 => Order::Stop,
         1 | 2 => Order::Move {
-            to: IVec2::new(rng.random_range(-3..52), rng.random_range(-3..52)),
+            to: IVec2::new(rng.random_range(-3..100), rng.random_range(-3..100)),
         },
         3 => Order::Store { item },
         4 => Order::Take {

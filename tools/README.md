@@ -27,5 +27,5 @@ Nothing in the game knows how a model was made. To replace one, put a `.glb` wit
 | Origin | on the ground, in the middle of the footprint |
 | Clips | found by name. Characters: `Idle`, `Walk`, `Chop`, `Mine`, `Work`, `Punch`, `Slash`, `Eat`, `Hurt`, `Die`. Cow: `Idle`, `Walk`, `Attack`, `Hurt`, `Die`. A clip that is missing leaves the previous one playing |
 | Loops | `Idle`, `Walk`, `Chop`, `Mine` and `Work` repeat, so their last pose must equal the first |
-| Movement | clips stay in place; the game moves the unit. `Walk` covers 2 tiles per second for a character and 1 for a cow (`CHARACTER_STRIDE`, `COW_STRIDE`) |
+| Movement | clips stay in place; the game moves the unit. `Walk` covers 2 tiles per second for a character and a wolf and 1 for a cow (`CHARACTER_STRIDE`, `WOLF_STRIDE`, `COW_STRIDE`) |
 | Hand | a node called `hand_r`. What the character holds (`*_held.glb`) becomes its child without any offset |

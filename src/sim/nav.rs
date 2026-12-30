@@ -9,7 +9,8 @@ use super::grid::{cells_of, gap, Grid, NEIGHBOURS};
 const CARDINAL: u32 = 10;
 const DIAGONAL: u32 = 14;
 /// A search gives up after looking at this many cells and returns the nearest it found.
-const MAX_EXPANSIONS: usize = 4000;
+/// Enough for the whole map, so that a long way round is always found.
+const MAX_EXPANSIONS: usize = 10_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NavGoal {

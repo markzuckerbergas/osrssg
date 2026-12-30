@@ -5,10 +5,11 @@ use bevy::prelude::*;
 
 use super::{
     combat::{eat, Vitals},
-    defs::{BuildingKind, ItemId, RecipeId, ResourceKind, UnitKind},
+    defs::{ItemId, RecipeId, ResourceKind, UnitKind},
     grid::Grid,
     items::{sets, Bag, Bank, GroundItem},
     nav::{assign_destinations, NavGoal},
+    skills::Skills,
     units::{Footprint, Mover, Reach, Tile},
     world::{Building, House, ResourceNode},
     Feedback, Milestones, Refusal, SimTick,
@@ -23,6 +24,12 @@ pub enum Order {
     /// A right-click on a thing. What it means follows from what the thing is.
     Interact {
         target: Entity,
+    },
+    /// Make up to `count` of one thing at a station that can make several.
+    Craft {
+        station: Entity,
+        recipe: RecipeId,
+        count: u32,
     },
     /// Put all of this item into the bank.
     Store {
@@ -67,6 +74,19 @@ pub enum CraftPhase {
     Work { done_at: u64 },
 }
 
+/// What a fighter does when its target is gone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AfterFight {
+    Rest,
+    /// Look for the next one of the same kind.
+    Hunt(UnitKind),
+    /// It was attacked at work: go back to it.
+    Gather {
+        node: Entity,
+        kind: ResourceKind,
+    },
+}
+
 #[derive(Component, Default, Clone, Copy, Debug, PartialEq)]
 pub enum UnitOrder {
     #[default]
@@ -88,6 +108,8 @@ pub enum UnitOrder {
     Craft {
         station: Entity,
         recipe: RecipeId,
+        /// How many still to make. `u32::MAX` goes on while there is material.
+        left: u32,
         phase: CraftPhase,
     },
     Attack {
@@ -95,6 +117,7 @@ pub enum UnitOrder {
         /// Where the target last stood, to look for the next one from there.
         last_cell: IVec2,
         engaged: bool,
+        after: AfterFight,
     },
     Downed {
         until: u64,
@@ -116,6 +139,7 @@ pub fn apply_orders(
         &mut Mover,
         &mut Bag,
         &mut Vitals,
+        Option<&Skills>,
     )>,
     nodes: Query<&ResourceNode>,
     items: Query<&GroundItem>,
@@ -154,12 +178,50 @@ pub fn apply_orders(
             let other = target
                 .and_then(|t| units.get(t).ok())
                 .map(|(tile, kind, ..)| (tile.0, *kind));
-            let Ok((_, kind, mut current, mut mover, mut bag, mut vitals)) = units.get_mut(unit)
+            let Ok((_, kind, mut current, mut mover, mut bag, mut vitals, skills)) =
+                units.get_mut(unit)
             else {
                 continue;
             };
+            let skilled = |skill, level| {
+                if skills.is_some_and(|s| s.level(skill) >= level) {
+                    Ok(())
+                } else {
+                    Err(Refusal::NeedsLevel(skill, level))
+                }
+            };
+            let start = |station, recipe: RecipeId, left| {
+                let def = recipe.def();
+                skilled(def.skill, def.min_level)?;
+                let phase = if sets(def.inputs, |i| bag.count(i)) > 0 {
+                    CraftPhase::Station
+                } else if sets(def.inputs, |i| bag.count(i) + bank.count(i)) > 0 {
+                    CraftPhase::Bank
+                } else {
+                    return Err(Refusal::NeedsInputs(recipe));
+                };
+                Ok(UnitOrder::Craft {
+                    station,
+                    recipe,
+                    left,
+                    phase,
+                })
+            };
             let next = match (*order, target, other) {
                 (Order::Stop, ..) => Ok(UnitOrder::Idle),
+                (
+                    Order::Craft {
+                        station,
+                        recipe,
+                        count,
+                    },
+                    ..,
+                ) => match buildings.get(station) {
+                    Ok(b) if count > 0 && b.kind.def().recipes.contains(&recipe) => {
+                        start(station, recipe, count)
+                    }
+                    _ => continue,
+                },
                 (Order::Store { item }, ..) => Ok(UnitOrder::Bank {
                     job: BankJob::Store(item),
                 }),
@@ -186,6 +248,7 @@ pub fn apply_orders(
                         target,
                         last_cell: cell,
                         engaged: false,
+                        after: AfterFight::Hunt(their_kind),
                     })
                 }
                 (_, Some(_), Some((cell, _))) => {
@@ -196,15 +259,15 @@ pub fn apply_orders(
                 }
                 (_, Some(target), None) => {
                     if let Ok(node) = nodes.get(target) {
-                        let tool = node.kind.def().tool;
-                        if bag.has(tool) {
-                            Ok(UnitOrder::Gather {
+                        let def = node.kind.def();
+                        if bag.tool(def.tool).is_none() {
+                            Err(Refusal::NeedsTool(def.tool))
+                        } else {
+                            skilled(def.skill, def.min_level).map(|()| UnitOrder::Gather {
                                 node: target,
                                 kind: node.kind,
                                 phase: GatherPhase::Node,
                             })
-                        } else {
-                            Err(Refusal::NeedsTool(tool))
                         }
                     } else if items.contains(target) {
                         if bag.free() > 0 {
@@ -213,7 +276,16 @@ pub fn apply_orders(
                             Err(Refusal::BagFull)
                         }
                     } else if let Ok(building) = buildings.get(target) {
-                        building_order(target, building.kind, &bag, &bank)
+                        // The house stores; a station makes the first thing it can.
+                        let recipes = building.kind.def().recipes;
+                        let mut tries = recipes.iter().map(|r| start(target, *r, u32::MAX));
+                        match tries.next() {
+                            None => Ok(UnitOrder::Bank {
+                                job: BankJob::StoreAll,
+                            }),
+                            Some(Ok(first)) => Ok(first),
+                            Some(Err(why)) => tries.find_map(Result::ok).ok_or(why),
+                        }
                     } else {
                         continue; // gone since the click
                     }
@@ -222,7 +294,7 @@ pub fn apply_orders(
             };
             match next {
                 // Clicking again on what the unit is already doing must not restart it.
-                Ok(next) if same_job(&current, &next) => {}
+                Ok(next) if same_job(&current, &next) => add_to_job(&mut current, &next),
                 Ok(next) => {
                     *current = next;
                     mover.halt();
@@ -235,39 +307,31 @@ pub fn apply_orders(
     }
 }
 
-fn building_order(
-    target: Entity,
-    kind: BuildingKind,
-    bag: &Bag,
-    bank: &Bank,
-) -> Result<UnitOrder, Refusal> {
-    let Some(recipe) = kind.def().recipe else {
-        return Ok(UnitOrder::Bank {
-            job: BankJob::StoreAll,
-        });
-    };
-    let inputs = recipe.def().inputs;
-    let phase = if sets(inputs, |i| bag.count(i)) > 0 {
-        CraftPhase::Station
-    } else if sets(inputs, |i| bag.count(i) + bank.count(i)) > 0 {
-        CraftPhase::Bank
-    } else {
-        return Err(Refusal::NeedsInputs(recipe));
-    };
-    Ok(UnitOrder::Craft {
-        station: target,
-        recipe,
-        phase,
-    })
-}
-
 fn same_job(a: &UnitOrder, b: &UnitOrder) -> bool {
     use UnitOrder::*;
     match (a, b) {
         (Gather { node: a, .. }, Gather { node: b, .. }) => a == b,
-        (Craft { station: a, .. }, Craft { station: b, .. }) => a == b,
+        (
+            Craft {
+                station: a,
+                recipe: x,
+                ..
+            },
+            Craft {
+                station: b,
+                recipe: y,
+                ..
+            },
+        ) => (a, x) == (b, y),
         (Attack { target: a, .. }, Attack { target: b, .. }) => a == b,
         _ => false,
+    }
+}
+
+/// Three clicks on "make one" make three.
+fn add_to_job(current: &mut UnitOrder, next: &UnitOrder) {
+    if let (UnitOrder::Craft { left, .. }, UnitOrder::Craft { left: more, .. }) = (current, next) {
+        *left = left.saturating_add(*more);
     }
 }
 
