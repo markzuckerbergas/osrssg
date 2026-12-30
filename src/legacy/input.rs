@@ -1,13 +1,5 @@
-use crate::components::*;
-use crate::resources::*;
+use super::types::*;
 use bevy::prelude::*;
-
-/// Legacy single-click selection - now handled by drag selection system
-/// This function is kept for compatibility but functionality moved to drag selection
-pub fn handle_unit_selection(// This system is now effectively disabled - drag selection handles both clicks and drags
-) {
-    // Functionality moved to handle_drag_selection_complete
-}
 
 /// Check if a ray intersects with a cylinder (unit selection volume)
 fn ray_intersects_cylinder(ray: Ray3d, cylinder_center: Vec3, radius: f32, height: f32) -> bool {
@@ -82,7 +74,7 @@ fn ray_box_intersection(ray: Ray3d, box_center: Vec3, box_size: Vec3) -> bool {
     t_max >= 0.0 && t_min <= t_max
 }
 
-/// Finds the closest adjacent grid tile to a box (for OSRS-style object interaction)
+/// Finds the closest adjacent grid tile to a box
 fn find_closest_adjacent_tile(box_center: Vec3, from_position: Vec3) -> Vec3 {
     // Grid-snap the box center
     let box_grid = snap_to_grid(box_center);
@@ -235,7 +227,7 @@ pub fn handle_movement_command(
 
         let mut entity_commands = commands.entity(*entity);
         entity_commands.insert((
-            crate::components::Destination {
+            Destination {
                 target: individual_destination,
             },
             Moving,
@@ -243,10 +235,10 @@ pub fn handle_movement_command(
 
         // Mark the first unit as primary target for priority handling
         if num_selected > 1 && index == 0 {
-            entity_commands.insert(crate::components::PrimaryTarget);
+            entity_commands.insert(PrimaryTarget);
         } else {
             // Remove PrimaryTarget if it exists from previous commands
-            entity_commands.remove::<crate::components::PrimaryTarget>();
+            entity_commands.remove::<PrimaryTarget>();
         }
     }
 }
@@ -270,7 +262,6 @@ pub fn handle_drag_selection_start(
     mut commands: Commands,
     buttons: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window>,
-    _cameras: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
     minimap_query: Query<&Node, With<MinimapUI>>,
     existing_drag: Query<Entity, With<DragSelection>>,
     minimap_drag_state: Res<MinimapDragState>,
@@ -309,15 +300,13 @@ pub fn handle_drag_selection_start(
     }
 
     // Start new drag selection
-    let _drag_entity = commands
-        .spawn((
-            DragSelection {
-                start_pos: cursor_pos,
-                current_pos: cursor_pos,
-            },
-            Name::new("DragSelection"),
-        ))
-        .id();
+    commands.spawn((
+        DragSelection {
+            start_pos: cursor_pos,
+            current_pos: cursor_pos,
+        },
+        Name::new("DragSelection"),
+    ));
 
     // Create the visual drag box
     commands.spawn((
@@ -346,7 +335,6 @@ pub fn handle_drag_selection_start(
 pub fn handle_drag_selection_update(
     mut drag_query: Query<&mut DragSelection>,
     mut box_query: Query<&mut Node, With<DragSelectionBox>>,
-    _buttons: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window>,
 ) {
     if drag_query.is_empty() {
@@ -587,10 +575,10 @@ fn calculate_formation_position(
     )
 }
 
-// Grid-based movement constants (OSRS style)
+// Grid-based movement constants
 const GRID_SIZE: f32 = 1.0; // Size of each grid square
 
-/// Snaps a world position to the nearest grid center (OSRS-style movement)
+/// Snaps a world position to the nearest grid center
 fn snap_to_grid(position: Vec3) -> Vec3 {
     Vec3::new(
         (position.x / GRID_SIZE).round() * GRID_SIZE,

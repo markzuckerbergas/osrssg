@@ -1,4 +1,4 @@
-use crate::components::*;
+use super::types::*;
 use bevy::prelude::*;
 
 /// Sets up the game UI without spawn button
@@ -9,7 +9,7 @@ pub fn setup_game_ui(mut commands: Commands) {
     setup_inventory_ui(&mut commands);
 }
 
-/// Sets up the OSRS-style inventory UI with 4x7 grid (28 slots)
+/// Sets up the inventory UI with 4x7 grid (28 slots)
 fn setup_inventory_ui(commands: &mut Commands) {
     info!("📦 Setting up inventory UI");
 
@@ -28,11 +28,10 @@ fn setup_inventory_ui(commands: &mut Commands) {
                 display: Display::None, // Hidden by default
                 ..default()
             },
-            BackgroundColor(Color::srgb(0.15, 0.12, 0.08)), // Dark brown OSRS-style background
+            BackgroundColor(Color::srgb(0.15, 0.12, 0.08)), // Dark brown background
             BorderColor::all(Color::srgb(0.6, 0.5, 0.3)),   // Gold-ish border
             GlobalZIndex(500),                              // Above most UI but below minimap
             InventoryRoot,
-            InventoryBorder,
             Name::new("InventoryRoot"),
         ))
         .id();

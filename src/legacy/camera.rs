@@ -1,5 +1,4 @@
-use crate::components::{MainCamera, MinimapCamera};
-use crate::resources::CameraSettings;
+use super::types::{CameraSettings, MainCamera};
 use bevy::prelude::*;
 
 /// Handles camera movement with arrow keys and applies bounds
@@ -116,55 +115,4 @@ pub fn edge_scrolling(
             );
         }
     }
-}
-
-/// Handles camera zoom with mouse wheel
-pub fn camera_zoom(
-    mut scroll_events: MessageReader<bevy::input::mouse::MouseWheel>,
-    mut cameras: Query<&mut Transform, (With<Camera>, With<MainCamera>)>,
-    settings: Res<CameraSettings>,
-) {
-    for event in scroll_events.read() {
-        for mut transform in cameras.iter_mut() {
-            let zoom_delta = 1.0 + (-event.y * settings.zoom_speed);
-            let new_scale = transform.scale * zoom_delta;
-
-            // Clamp zoom levels
-            let scale_factor = new_scale.x.clamp(settings.min_zoom, settings.max_zoom);
-            transform.scale = Vec3::splat(scale_factor);
-        }
-    }
-}
-
-/// Updates minimap camera to follow the main camera
-pub fn update_minimap_camera(
-    main_cameras: Query<&Transform, (With<MainCamera>, Without<MinimapCamera>)>,
-    mut minimap_cameras: Query<&mut Transform, (With<MinimapCamera>, Without<MainCamera>)>,
-) {
-    if let Ok(main_transform) = main_cameras.single() {
-        for mut minimap_transform in minimap_cameras.iter_mut() {
-            // Position minimap camera above the main camera's position
-            minimap_transform.translation = Vec3::new(
-                main_transform.translation.x,
-                main_transform.translation.y + 20.0, // Higher up for top-down view
-                main_transform.translation.z,
-            );
-
-            // Always look straight down
-            minimap_transform.look_at(
-                Vec3::new(
-                    main_transform.translation.x,
-                    0.0,
-                    main_transform.translation.z,
-                ),
-                Vec3::Y,
-            );
-        }
-    }
-}
-
-/// Handle minimap clicking to move camera (simplified for now)
-pub fn minimap_navigation() {
-    // Future: Implement minimap clicking to move main camera
-    // This would require UI interaction detection with the minimap viewport
 }

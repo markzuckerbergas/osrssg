@@ -420,11 +420,11 @@ fn run(args: &Args) -> Result<Vec<PathBuf>, String> {
                     })
             })
             .collect();
-        for x in -1..=1 {
-            for z in -1..=1 {
+        for x in -1..=1_i32 {
+            for z in -1..=1_i32 {
                 world.spawn((
                     Mesh3d(tile.clone()),
-                    MeshMaterial3d(materials[((x + z) as i32).rem_euclid(2) as usize].clone()),
+                    MeshMaterial3d(materials[(x + z).rem_euclid(2) as usize].clone()),
                     Transform::from_xyz(x as f32, -0.01, z as f32),
                 ));
             }

@@ -1,5 +1,4 @@
-use crate::components::{Controllable, Moving, UnitAnimationPlayer};
-use crate::resources::UnitAnimations;
+use super::types::{Controllable, Moving, UnitAnimationPlayer, UnitAnimations};
 use bevy::prelude::*;
 
 /// Sets up the animation graph for units
@@ -160,52 +159,5 @@ pub fn animate_units(
                 player.play(animations.idle_node);
             }
         }
-    }
-}
-
-/// Debug system to check animation system status
-pub fn debug_animation_assets(
-    animations: Res<UnitAnimations>,
-    animation_clips: Res<Assets<AnimationClip>>,
-    graphs: Res<Assets<AnimationGraph>>,
-    mut done: Local<bool>,
-) {
-    if *done {
-        return;
-    }
-
-    if let Some(graph) = graphs.get(&animations.animation_graph) {
-        info!(
-            "✅ Animation system ready: {} nodes, {} clips",
-            graph.nodes().count(),
-            animation_clips.len()
-        );
-        *done = true;
-    }
-}
-
-/// Debug system to track Moving component changes
-pub fn debug_moving_components(
-    moving_query: Query<Entity, (With<Controllable>, Added<Moving>)>,
-    mut removed_moving: RemovedComponents<Moving>,
-    controllable_query: Query<Entity, With<Controllable>>,
-) {
-    // Log when Moving components are added
-    for entity in moving_query.iter() {
-        info!("🟢 Moving component ADDED to entity {:?}", entity);
-    }
-
-    // Log when Moving components are removed
-    for entity in removed_moving.read() {
-        if controllable_query.contains(entity) {
-            info!("🔴 Moving component REMOVED from entity {:?}", entity);
-        }
-    }
-}
-
-/// Debug system to track when controllable entities are spawned
-pub fn debug_entity_spawning(controllable_query: Query<Entity, Added<Controllable>>) {
-    for entity in controllable_query.iter() {
-        info!("🆕 Controllable entity SPAWNED: {:?}", entity);
     }
 }

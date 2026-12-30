@@ -1,44 +1,29 @@
+//! Components, messages and resources of the legacy systems that still have a reader.
+
 use bevy::prelude::*;
 
-// === Resource Gathering System ===
-//
-// This module implements a RuneScape-style resource gathering system with:
-// - Mining: Copper ore (level 1), Tin ore (level 1)
-// - Woodcutting: Normal logs (level 1)
-// - 28-slot inventories with 1 item per slot (no stacking)
-// - Experience points matching OSRS values
-// - State-machine driven gathering AI (Walking → Harvesting → Full)
-//
-// The system follows OSRS mechanics:
-// - Copper/Tin ore: 17.5 XP each (level 1 mining)
-// - Normal logs: 25 XP each (level 1 woodcutting)
-// - No stacking: each slot holds exactly 1 resource
-// - Close gather radius (1.5 units)
-//
-// Key components:
-// - ResourceNode: Marks gatherable resources in the world
-// - Inventory: Per-unit 28-slot bag with 1 item per slot
-// - GatherTask: State machine for gathering behavior
-// - Capacity: Inventory limits (28 slots max)
+// === Messages ===
 
-/// Event emitted when a unit should gather from a resource node
+/// A unit should gather from a resource node.
 #[derive(Message)]
 pub struct GatherEvent {
     pub unit: Entity,
     pub resource: Entity,
 }
 
-/// Event emitted when unit selection changes
+/// The set of selected units changed.
 #[derive(Message)]
 pub struct SelectionChanged {
     pub selected_units: Vec<Entity>,
 }
 
-/// Event emitted when a unit's inventory changes
+/// A unit's inventory changed.
 #[derive(Message)]
 pub struct InventoryChanged {
     pub unit: Entity,
 }
+
+// === Units ===
 
 /// Marks an entity as selected by the player
 #[derive(Component)]
@@ -58,13 +43,64 @@ pub struct Destination {
     pub target: Vec3,
 }
 
+/// Component for unit collision detection
+#[derive(Component)]
+pub struct UnitCollision {
+    pub radius: f32,
+    pub allow_friendly_overlap: bool,
+}
+
+/// Timer for tracking stuck units
+#[derive(Component)]
+pub struct StuckTimer {
+    pub timer: f32,
+    pub last_position: Vec3,
+    pub stuck_threshold: f32,
+}
+
+impl Default for StuckTimer {
+    fn default() -> Self {
+        Self {
+            timer: 0.0,
+            last_position: Vec3::ZERO,
+            stuck_threshold: 2.0,
+        }
+    }
+}
+
+/// Marks the primary target for a group of units
+#[derive(Component)]
+pub struct PrimaryTarget;
+
+/// Links an AnimationPlayer entity to the unit it belongs to
+#[derive(Component)]
+pub struct UnitAnimationPlayer {
+    pub unit_entity: Entity,
+}
+
+// === Obstacles ===
+
+/// Marks static obstacles in the scene
+#[derive(Component)]
+pub struct StaticObstacle;
+
+/// Component for collision size of static obstacles
+#[derive(Component)]
+pub struct CollisionSize {
+    pub size: Vec3,
+}
+
+impl CollisionSize {
+    pub fn new(size: Vec3) -> Self {
+        Self { size }
+    }
+}
+
+// === Camera, minimap and UI markers ===
+
 /// Marks the main game camera
 #[derive(Component)]
 pub struct MainCamera;
-
-/// Marks the minimap camera
-#[derive(Component)]
-pub struct MinimapCamera;
 
 /// Marks the minimap UI container
 #[derive(Component)]
@@ -88,10 +124,6 @@ pub struct InventorySlot {
     pub slot_index: usize,
 }
 
-/// Marks the inventory border/background UI element
-#[derive(Component)]
-pub struct InventoryBorder;
-
 /// Tracks drag selection state
 #[derive(Component)]
 pub struct DragSelection {
@@ -103,13 +135,13 @@ pub struct DragSelection {
 #[derive(Component)]
 pub struct DragSelectionBox;
 
+// === Gathering ===
+
 /// Types of resources that can be gathered
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ResourceKind {
-    // Mining resources
     Copper,
     Tin,
-    // Woodcutting resources
     Wood,
 }
 
@@ -123,40 +155,12 @@ impl ResourceKind {
         }
     }
 
-    /// Get the skill required to gather this resource
-    pub fn required_skill(&self) -> &'static str {
-        match self {
-            ResourceKind::Copper | ResourceKind::Tin => "Mining",
-            ResourceKind::Wood => "Woodcutting",
-        }
-    }
-
-    /// Get the level required to gather this resource (RuneScape-like)
-    pub fn required_level(&self) -> u8 {
-        match self {
-            ResourceKind::Copper => 1, // Level 1 mining in OSRS
-            ResourceKind::Tin => 1,    // Level 1 mining in OSRS
-            ResourceKind::Wood => 1,   // Level 1 woodcutting in OSRS
-        }
-    }
-
-    /// Get the experience gained per resource (RuneScape-like)
-    pub fn experience_per_item(&self) -> f32 {
-        match self {
-            ResourceKind::Copper => 17.5, // OSRS copper ore XP
-            ResourceKind::Tin => 17.5,    // OSRS tin ore XP
-            ResourceKind::Wood => 25.0,   // OSRS normal logs XP
-        }
-    }
-
     /// Get the base gather rate (items per second)
-    /// Balanced for AoE-style gameplay: ~0.4-0.55 resources/sec
-    /// Full inventory (28 slots) takes ~50-70 seconds to fill
     pub fn base_gather_rate(&self) -> f32 {
         match self {
-            ResourceKind::Copper => 0.45, // Mining: 45 copper ore per 100 seconds (~51-70s for full inventory)
-            ResourceKind::Tin => 0.45, // Mining: 45 tin ore per 100 seconds (~51-70s for full inventory)
-            ResourceKind::Wood => 0.55, // Woodcutting: 55 logs per 100 seconds (~51s for full inventory)
+            ResourceKind::Copper => 0.45,
+            ResourceKind::Tin => 0.45,
+            ResourceKind::Wood => 0.55,
         }
     }
 }
@@ -164,10 +168,8 @@ impl ResourceKind {
 /// Unique identifier for items in inventories
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ItemId {
-    // Mining ores
     CopperOre,
     TinOre,
-    // Woodcutting logs
     Logs,
 }
 
@@ -183,20 +185,15 @@ impl ItemId {
 
     /// Get the maximum stack size for this item (1 per slot)
     pub fn max_stack_size(&self) -> u16 {
-        match self {
-            // Each slot holds exactly 1 resource (no stacking)
-            ItemId::CopperOre => 1, // 1 copper ore per slot
-            ItemId::TinOre => 1,    // 1 tin ore per slot
-            ItemId::Logs => 1,      // 1 log per slot
-        }
+        1
     }
 
-    /// Get the item color for UI display
+    /// Get the item color for UI display (matches the node's world color)
     pub fn ui_color(&self) -> [f32; 4] {
         match self {
-            ItemId::CopperOre => [0.9, 0.6, 0.3, 1.0], // Bright copper/orange (matches world color)
-            ItemId::TinOre => [0.8, 0.8, 0.9, 1.0],    // Bright silver-blue (matches world color)
-            ItemId::Logs => [0.2, 0.8, 0.2, 1.0],      // Bright green (matches world color)
+            ItemId::CopperOre => [0.9, 0.6, 0.3, 1.0],
+            ItemId::TinOre => [0.8, 0.8, 0.9, 1.0],
+            ItemId::Logs => [0.2, 0.8, 0.2, 1.0],
         }
     }
 }
@@ -244,7 +241,7 @@ impl ResourceNode {
     }
 }
 
-/// Per-unit inventory with OSRS-style 28 slots
+/// Per-unit inventory with 28 slots
 #[derive(Component)]
 pub struct Inventory {
     pub slots: [Option<ItemStack>; 28],
@@ -305,32 +302,6 @@ impl Inventory {
     pub fn used_slots(&self) -> usize {
         self.slots.iter().filter(|slot| slot.is_some()).count()
     }
-
-    /// Get the total quantity of a specific item
-    pub fn count_item(&self, item_id: ItemId) -> u32 {
-        self.slots
-            .iter()
-            .filter_map(|slot| *slot)
-            .filter(|stack| stack.id == item_id)
-            .map(|stack| stack.qty as u32)
-            .sum()
-    }
-}
-
-/// Inventory capacity settings
-#[derive(Component)]
-pub struct Capacity {
-    pub max_slots: u8,
-    pub max_stack: u16,
-}
-
-impl Default for Capacity {
-    fn default() -> Self {
-        Self {
-            max_slots: 28, // OSRS-style 28 slots
-            max_stack: 1,  // 1 item per slot (no stacking)
-        }
-    }
 }
 
 /// State of gathering process
@@ -360,79 +331,70 @@ impl GatherTask {
     }
 }
 
-// === Missing Components for Existing Systems ===
+// === Resources ===
 
-/// Component for unit collision detection
-#[derive(Component, Default)]
-pub struct UnitCollision {
-    pub radius: f32,
-    pub allow_friendly_overlap: bool,
+/// Camera settings for isometric view
+#[derive(Resource)]
+pub struct CameraSettings {
+    pub move_speed: f32,
+    pub edge_scroll_margin: f32, // Pixels from edge to trigger scrolling
+    pub edge_scroll_speed: f32,
+    pub bounds_min: Vec3,
+    pub bounds_max: Vec3,
 }
 
-/// Component for collision radius
-#[derive(Component)]
-pub struct CollisionRadius {
-    pub radius: f32,
-}
-
-impl Default for CollisionRadius {
-    fn default() -> Self {
-        Self { radius: 0.3 }
-    }
-}
-
-/// Marks static obstacles in the scene
-#[derive(Component)]
-pub struct StaticObstacle;
-
-/// Timer for tracking stuck units
-#[derive(Component)]
-pub struct StuckTimer {
-    pub timer: f32,
-    pub last_position: Vec3,
-    pub stuck_threshold: f32,
-}
-
-impl Default for StuckTimer {
+impl Default for CameraSettings {
     fn default() -> Self {
         Self {
-            timer: 0.0,
-            last_position: Vec3::ZERO,
-            stuck_threshold: 2.0,
+            move_speed: 8.0,
+            edge_scroll_margin: 50.0,
+            edge_scroll_speed: 8.0,
+            bounds_min: Vec3::new(-50.0, 0.0, -50.0),
+            bounds_max: Vec3::new(50.0, 15.0, 50.0),
         }
     }
 }
 
-/// Marks the primary target for a group of units
-#[derive(Component)]
-pub struct PrimaryTarget;
-
-/// Animation player component for units - links an AnimationPlayer entity to its parent unit
-#[derive(Component)]
-pub struct UnitAnimationPlayer {
-    pub unit_entity: Entity,
+/// Minimap settings
+#[derive(Resource)]
+pub struct MinimapSettings {
+    pub size: Vec2,
 }
 
-/// Component for collision size of static obstacles
-#[derive(Component)]
-pub struct CollisionSize {
-    pub size: Vec3,
-}
-
-impl CollisionSize {
-    pub fn new(size: Vec3) -> Self {
-        Self { size }
-    }
-
-    pub fn radius(&self) -> f32 {
-        (self.size.x + self.size.z) * 0.25 // Approximate radius for circular collision
-    }
-}
-
-impl Default for CollisionSize {
+impl Default for MinimapSettings {
     fn default() -> Self {
         Self {
-            size: Vec3::new(0.8, 0.5, 0.8), // Default box size
+            size: Vec2::new(200.0, 200.0),
+        }
+    }
+}
+
+/// Animation system using the AnimationGraph approach
+#[derive(Resource)]
+pub struct UnitAnimations {
+    pub walk_node: AnimationNodeIndex,
+    pub idle_node: AnimationNodeIndex,
+    pub animation_graph: Handle<AnimationGraph>,
+}
+
+/// Resource to track minimap drag state
+#[derive(Resource, Default)]
+pub struct MinimapDragState {
+    pub is_dragging: bool,
+    pub last_mouse_pos: Option<Vec2>,
+}
+
+/// Global configuration for the resource gathering system
+#[derive(Resource)]
+pub struct GatheringConfig {
+    /// Default radius for gathering
+    pub default_gather_radius: f32,
+}
+
+impl Default for GatheringConfig {
+    fn default() -> Self {
+        Self {
+            default_gather_radius: 1.5,
         }
     }
 }

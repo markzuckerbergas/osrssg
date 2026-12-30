@@ -1,4 +1,4 @@
-use crate::components::*;
+use super::types::*;
 use bevy::prelude::*;
 use std::collections::HashMap;
 

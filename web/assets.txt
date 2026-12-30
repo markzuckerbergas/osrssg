@@ -1,0 +1,3 @@
+# Asset files the web bundle may contain, one path per line, relative to assets/.
+# web/build.sh copies exactly these into web/assets/.
+player.glb

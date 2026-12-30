@@ -820,6 +820,7 @@ dependencies = [
  "indexmap",
  "log",
  "nonmax",
+ "rand",
  "serde",
  "slotmap",
  "smallvec",
@@ -4321,6 +4322,7 @@ dependencies = [
  "bevy",
  "getrandom",
  "rand",
+ "web-sys",
 ]
 
 [[package]]

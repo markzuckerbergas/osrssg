@@ -1,5 +1,4 @@
-use crate::components::*;
-use crate::resources::*;
+use super::types::*;
 use bevy::prelude::*;
 
 /// Setup the minimap UI using proper Bevy UI components
@@ -55,7 +54,6 @@ pub fn setup_minimap(mut commands: Commands, minimap_settings: Res<MinimapSettin
 /// Update minimap player dots and camera viewport indicator
 pub fn update_minimap(
     mut commands: Commands,
-    _minimap_settings: Res<MinimapSettings>,
     camera_settings: Res<CameraSettings>,
     players_query: Query<&Transform, (With<Controllable>, Without<MinimapPlayerDot>)>,
     main_camera_query: Query<&Transform, (With<MainCamera>, Without<Controllable>)>,
@@ -224,10 +222,7 @@ pub fn toggle_minimap_visibility(
 ) {
     if keyboard_input.just_pressed(KeyCode::KeyM) {
         for mut visibility in minimap_query.iter_mut() {
-            *visibility = match *visibility {
-                Visibility::Visible => Visibility::Hidden,
-                _ => Visibility::Visible,
-            };
+            visibility.toggle_inherited_hidden();
         }
         info!("🗺️ Toggled minimap visibility (Press M to toggle)");
     }
@@ -440,5 +435,40 @@ pub fn handle_minimap_drag(
         drag_state.is_dragging = false;
         drag_state.last_mouse_pos = None;
         info!("🗺️ Stopped dragging minimap viewport");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn m_hides_the_minimap_on_the_first_press_and_shows_it_on_the_second() {
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .add_systems(Update, toggle_minimap_visibility);
+        let minimap = app
+            .world_mut()
+            .spawn((MinimapUI, Visibility::default()))
+            .id();
+        let press_m = |app: &mut App| {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.release(KeyCode::KeyM);
+            keys.clear();
+            keys.press(KeyCode::KeyM);
+            app.update();
+        };
+
+        press_m(&mut app);
+        assert_eq!(
+            app.world().get::<Visibility>(minimap),
+            Some(&Visibility::Hidden)
+        );
+
+        press_m(&mut app);
+        assert_eq!(
+            app.world().get::<Visibility>(minimap),
+            Some(&Visibility::Inherited)
+        );
     }
 }

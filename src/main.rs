@@ -1,66 +1,101 @@
-use bevy::prelude::*;
-use osrssg::*;
+use bevy::{app::PluginGroupBuilder, asset::AssetMetaCheck, prelude::*};
 
-/// Main entry point for the OSRSSG game
-fn main() {
-    App::new()
-        .add_plugins(DefaultPlugins)
-        .add_message::<GatherEvent>()
-        .add_message::<SelectionChanged>()
-        .add_message::<InventoryChanged>()
-        .init_resource::<GameState>()
-        .init_resource::<CameraSettings>()
-        .init_resource::<MinimapSettings>()
-        .init_resource::<MinimapDragState>()
-        .init_resource::<GatheringConfig>()
-        .init_resource::<SelectedUnits>()
-        .add_systems(
-            Startup,
-            (
-                setup_scene,      // Scene, camera, lighting, units, obstacles
-                setup_animations, // Animation system
-                setup_minimap,    // Minimap UI
-                setup_game_ui,    // Main game UI
-                spawn_resources, // Resource nodes (must run after setup_scene for collision avoidance)
-            ),
-        )
-        .add_systems(
-            Update,
-            (
-                // === INPUT PHASE ===
-                // Minimap (runs first to get priority)
-                handle_minimap_drag,
-                // Input handling
+#[cfg(not(target_arch = "wasm32"))]
+mod shot;
+
+fn main() -> AppExit {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(path) = shot::path_from_args() {
+        let mut app = game(shot::engine());
+        shot::plugin(&mut app, path);
+        return app.run();
+    }
+
+    game(DefaultPlugins.set(WindowPlugin {
+        primary_window: Some(Window {
+            // The canvas in web/index.html. Without it winit appends a canvas of its own.
+            canvas: Some("#game".into()),
+            fit_canvas_to_parent: true,
+            ..default()
+        }),
+        ..default()
+    }))
+    .run()
+}
+
+/// The game on top of Bevy's own plugins: `DefaultPlugins` with a window, or without one for
+/// `--shot`.
+fn game(engine: PluginGroupBuilder) -> App {
+    let mut app = App::new();
+
+    #[cfg(not(debug_assertions))]
+    app.set_error_handler(warn_unless_panic);
+
+    app.add_plugins(engine.set(AssetPlugin {
+        // No .meta files are shipped, so asking for one costs a 404 per asset on the web.
+        meta_check: AssetMetaCheck::Never,
+        ..default()
+    }))
+    .add_plugins((osrssg::sim_plugin, osrssg::view_plugin));
+
+    #[cfg(target_arch = "wasm32")]
+    app.add_systems(Update, mark_first_update.run_if(run_once));
+
+    app
+}
+
+/// Release builds log an error returned by a system and keep running. A panic that Bevy caught
+/// and passed here stays a panic: logging it would let the game run on with half-applied state.
+#[cfg(any(test, not(debug_assertions)))]
+fn warn_unless_panic(mut err: BevyError, ctx: bevy::ecs::error::ErrorContext) {
+    if let Some(payload) = err.take_payload() {
+        std::panic::resume_unwind(payload);
+    }
+    bevy::ecs::error::warn(err, ctx);
+}
+
+/// web/index.html keeps its loading line on screen until it sees this mark.
+#[cfg(target_arch = "wasm32")]
+fn mark_first_update() {
+    if let Some(performance) = web_sys::window().and_then(|window| window.performance()) {
+        let _ = performance.mark("game:first-update");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Resource, Default)]
+    struct Runs(u32);
+
+    #[test]
+    fn a_returned_error_does_not_stop_the_app() {
+        let mut app = App::new();
+        app.set_error_handler(warn_unless_panic)
+            .init_resource::<Runs>()
+            .add_systems(
+                Update,
                 (
-                    handle_double_click_selection, // AoE2-style double-click selection
-                    handle_drag_selection_start,
-                    handle_drag_selection_update,
-                    handle_drag_selection_complete,
-                    handle_movement_command,
-                    issue_gather_task, // Process gather events right after movement commands
-                ),
-                // === MOVEMENT PHASE ===
-                move_units,                // Update positions first
-                maintain_ground_clearance, // Prevent clipping through ground
-                // === ECONOMY PHASE ===
-                // Process economic activities after movement is complete
-                process_gathering_state_machine,
-                // === UI & VISUALS PHASE ===
-                // Animation
-                (setup_animation_players, animate_units),
-                // UI updates
-                update_inventory_ui, // Update inventory UI based on selection/inventory changes
-                // Camera controls
-                (camera_movement, edge_scrolling),
-                // Minimap updates
-                (update_minimap, toggle_minimap_visibility),
-                // Debug
-                // debug_collision_circles, // Enable to see collision info
-                // debug_entity_spawning,
-                // debug_animation_assets,
-                // debug_moving_components,
-            )
-                .chain(),
-        )
-        .run();
+                    || -> Result { Err("expected by the test".into()) },
+                    |mut runs: ResMut<Runs>| runs.0 += 1,
+                )
+                    .chain(),
+            );
+
+        app.update();
+        app.update();
+
+        assert_eq!(app.world().resource::<Runs>().0, 2);
+    }
+
+    #[test]
+    #[should_panic(expected = "expected by the test")]
+    fn a_panic_in_a_system_stays_a_panic() {
+        let mut app = App::new();
+        app.set_error_handler(warn_unless_panic)
+            .add_systems(Update, || panic!("expected by the test"));
+
+        app.update();
+    }
 }

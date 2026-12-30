@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Lets the workflow be started by hand for any branch.
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # rust-toolchain.toml says "stable"; without this the runner keeps the stable its image came with.
+      - run: rustup update stable
+      - name: Install Linux packages for Bevy
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libudev-dev libwayland-dev libxkbcommon-dev libasound2-dev
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: check-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: check-${{ runner.os }}-
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+
+  # Builds the real web bundle and prints its size. Nothing is uploaded or deployed.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable
+      - run: rustup target add wasm32-unknown-unknown
+      - name: Read the wasm-bindgen version from Cargo.lock
+        id: bindgen
+        run: |
+          version=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/[^0-9.]/, ""); print; exit }' Cargo.lock)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/wasm-bindgen
+            target
+          key: web-${{ runner.os }}-${{ steps.bindgen.outputs.version }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: web-${{ runner.os }}-${{ steps.bindgen.outputs.version }}-
+      - name: Install wasm-bindgen-cli ${{ steps.bindgen.outputs.version }}
+        run: |
+          if [ "$(wasm-bindgen --version 2>/dev/null | awk '{ print $2 }')" != "${{ steps.bindgen.outputs.version }}" ]; then
+            cargo install wasm-bindgen-cli --version "${{ steps.bindgen.outputs.version }}" --locked --force
+          fi
+      - run: web/build.sh

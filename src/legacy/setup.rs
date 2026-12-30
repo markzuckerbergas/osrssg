@@ -1,4 +1,4 @@
-use crate::{components::*, resources::*};
+use super::types::*;
 use bevy::{camera::ScalingMode, gltf::GltfAssetLabel, prelude::*};
 use rand::RngExt;
 
@@ -9,14 +9,6 @@ pub fn setup_scene(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    // Insert resources
-    commands.insert_resource(GameState::default());
-    commands.insert_resource(CameraSettings::default());
-    commands.insert_resource(MinimapSettings::default());
-
-    // Setup will be handled by the animation graph system
-    // Remove the old UnitAnimations resource setup from here
-
     // Lighting setup
     commands.insert_resource(GlobalAmbientLight {
         color: Color::WHITE,
@@ -159,13 +151,11 @@ pub fn setup_scene(
             WorldAssetRoot(player_scene.clone()),
             character_transform,
             Controllable,
-            CollisionRadius::default(),
             UnitCollision {
                 radius: 0.5,
                 allow_friendly_overlap: true,
             },
-            Inventory::new(),    // Add inventory component for resource gathering
-            Capacity::default(), // Add capacity component (28 slots, high stack limit)
+            Inventory::new(),
         ));
     }
 

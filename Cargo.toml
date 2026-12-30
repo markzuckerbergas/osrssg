@@ -3,14 +3,24 @@ name = "osrssg"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.97.1" # required by Bevy 0.20
+publish = false
 
 [dependencies]
 bevy = "0.20.1"
 rand = "0.10"
 
-# rand 0.10 uses getrandom 0.4, which needs this feature to work in the browser
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# rand 0.10 uses getrandom 0.4, which needs this feature to work in the browser
 getrandom = { version = "0.4", features = ["wasm_js"] }
+web-sys = { version = "0.3", features = ["Performance", "Window"] }
+
+[dev-dependencies]
+# Without "debug", error and ambiguity reports print a placeholder instead of system and component names.
+bevy = { version = "0.20.1", default-features = false, features = ["debug"] }
+
+[lints.clippy]
+type_complexity = "allow"
+too_many_arguments = "allow"
 
 [profile.dev]
 opt-level = 1
@@ -18,19 +28,17 @@ opt-level = 1
 [profile.dev.package."*"]
 opt-level = 3
 
-# WASM-specific optimizations for size
+# Native runs and benchmarks: speed, unwinding kept.
 [profile.release]
-opt-level = 'z'     # Optimize for size
-lto = true          # Enable Link Time Optimization
-codegen-units = 1   # Reduce number of codegen units to improve LTO
-panic = 'abort'     # Abort on panic (smaller than unwinding)
-strip = true        # Automatically strip symbols from the binary.
+codegen-units = 1
+lto = "thin"
 
-# The same settings, but for WASM specifically
+# Web: size. Used by web/build.sh.
 [profile.wasm-release]
 inherits = "release"
-opt-level = 'z'
-lto = true
-codegen-units = 1
-panic = 'abort'
-strip = true
+opt-level = "z"
+lto = "fat"
+panic = "abort"
+strip = "debuginfo" # keeps the target_features section that wasm-opt reads; wasm-bindgen drops the names
+# web/build.sh adds trim-paths = "all" on the command line. As a key in this file it would stop
+# every cargo command on a toolchain older than 1.101, which rust-version above still allows.

@@ -1,8 +1,8 @@
-use crate::{components::*, resources::*};
+use super::types::*;
 use bevy::prelude::*;
-use rand::{Rng, RngExt};
+use rand::RngExt;
 
-/// Resource node spawning system for the RuneScape-style gathering game
+/// Resource node spawning system
 ///
 /// This system spawns resource nodes (trees, copper rocks, tin rocks) in the world
 /// following these principles:
@@ -242,36 +242,4 @@ pub fn spawn_resources(
         "✅ Successfully spawned {} resource nodes",
         spawned_resources.len()
     );
-}
-
-/// Helper function to get a safe spawn position avoiding existing entities
-pub fn find_safe_resource_position(
-    rng: &mut impl Rng,
-    world_min: Vec3,
-    world_max: Vec3,
-    existing_positions: &[Vec3],
-    min_distance: f32,
-    max_attempts: usize,
-) -> Option<Vec3> {
-    for _ in 0..max_attempts {
-        let x = rng.random_range(world_min.x as i32..=world_max.x as i32) as f32;
-        let z = rng.random_range(world_min.z as i32..=world_max.z as i32) as f32;
-        let potential_pos = Vec3::new(x, 0.1, z);
-
-        let mut position_valid = true;
-        for existing_pos in existing_positions {
-            let ground_distance = Vec3::new(potential_pos.x, 0.0, potential_pos.z)
-                .distance(Vec3::new(existing_pos.x, 0.0, existing_pos.z));
-            if ground_distance < min_distance {
-                position_valid = false;
-                break;
-            }
-        }
-
-        if position_valid {
-            return Some(potential_pos);
-        }
-    }
-
-    None
 }

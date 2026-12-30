@@ -1,7 +1,7 @@
-use crate::components::*;
+use super::types::*;
 use bevy::prelude::*;
 
-/// Moves units toward their individual destinations with AoE2-style collision handling
+/// Moves units toward their individual destinations with soft collision between friendly units
 pub fn move_units(
     mut moving_units: Query<
         (
@@ -9,7 +9,7 @@ pub fn move_units(
             Entity,
             &Destination,
             Option<&mut StuckTimer>,
-            Option<&crate::components::PrimaryTarget>,
+            Option<&PrimaryTarget>,
             Option<&UnitCollision>,
         ),
         With<Moving>,
@@ -234,7 +234,7 @@ pub fn move_units(
                 }
             }
 
-            // AoE2-style friendly unit collision - units can overlap but try to avoid each other
+            // Soft friendly unit collision - units can overlap but try to avoid each other
             if let Some(collision_comp) = collision {
                 if collision_comp.allow_friendly_overlap {
                     // Check collision with other units using pre-collected positions
@@ -323,10 +323,10 @@ pub fn maintain_ground_clearance(mut units: Query<&mut Transform, With<Controlla
     }
 }
 
-// Grid-based movement constants (OSRS style)
+// Grid-based movement constants
 const GRID_SIZE: f32 = 1.0; // Size of each grid square
 
-/// Snaps a world position to the nearest grid center (OSRS-style movement)
+/// Snaps a world position to the nearest grid center
 fn snap_to_grid(position: Vec3) -> Vec3 {
     Vec3::new(
         (position.x / GRID_SIZE).round() * GRID_SIZE,
@@ -382,76 +382,4 @@ fn generate_formation_alternatives(target: Vec3, current_pos: Vec3) -> Vec<Vec3>
     });
 
     alternatives
-}
-
-/// Debug system to log collision detection for troubleshooting
-/// Only activates when units are near obstacles
-#[allow(dead_code)]
-pub fn debug_obstacle_collisions(
-    moving_units: Query<(&Transform, Entity, &Destination), With<Moving>>,
-    static_obstacles: Query<
-        (&Transform, Option<&CollisionSize>, Option<&ResourceNode>),
-        (With<StaticObstacle>, Without<Controllable>, Without<Moving>),
-    >,
-) {
-    for (unit_transform, unit_entity, _destination) in moving_units.iter() {
-        let unit_pos = unit_transform.translation;
-        let unit_radius = 0.3; // Default unit radius
-
-        for (obstacle_transform, collision_size, resource_node) in static_obstacles.iter() {
-            let obstacle_center = obstacle_transform.translation;
-            let obstacle_size = collision_size
-                .map(|cs| cs.size)
-                .unwrap_or(Vec3::new(0.8, 0.5, 0.8));
-            let obstacle_radius = (obstacle_size.x + obstacle_size.z) * 0.25;
-            let distance_to_obstacle = unit_pos.distance(obstacle_center);
-            let collision_threshold = unit_radius + obstacle_radius;
-
-            // Only log when units are close to obstacles
-            if distance_to_obstacle < collision_threshold + 1.0 {
-                let obstacle_type = if let Some(resource) = resource_node {
-                    resource.kind.display_name()
-                } else {
-                    "Box"
-                };
-
-                info!(
-                    "🔍 Unit {:?} near {} at ({:.1}, {:.1}): distance={:.2}, threshold={:.2}, size={:.1}×{:.1}, collision={}",
-                    unit_entity,
-                    obstacle_type,
-                    obstacle_center.x,
-                    obstacle_center.z,
-                    distance_to_obstacle,
-                    collision_threshold,
-                    obstacle_size.x,
-                    obstacle_size.z,
-                    distance_to_obstacle < collision_threshold
-                );
-            }
-        }
-    }
-}
-
-// Debug system to log character positions for debugging clipping issues
-pub fn debug_collision_circles(
-    units: Query<(&Transform, &UnitCollision), With<Controllable>>,
-    mut debug_timer: Local<f32>,
-    time: Res<Time>,
-) {
-    *debug_timer += time.delta_secs();
-
-    // Only log every 2 seconds to avoid spam
-    if *debug_timer > 2.0 {
-        *debug_timer = 0.0;
-
-        for (transform, collision) in units.iter() {
-            info!(
-                "🔍 Unit at ({:.2}, {:.2}, {:.2}) with collision radius {:.2}",
-                transform.translation.x,
-                transform.translation.y,
-                transform.translation.z,
-                collision.radius
-            );
-        }
-    }
 }

@@ -41,6 +41,16 @@ cargo run --features bevy/dynamic_linking
 cargo run
 ```
 
+Start the game through `cargo run`. A binary started directly from `target/` looks for `assets/` next to itself and logs errors; set `BEVY_ASSET_ROOT` to the repository folder in that case.
+
+To check a change without playing, let the game take a picture of itself (native only):
+
+```bash
+cargo run -- --shot out.png   # runs 120 frames, saves a 1280x720 PNG, exits
+```
+
+`--shot` opens no window: the game renders into an image, so the picture does not depend on the display being on or unlocked. The exit code is 0 only if the file was written and is not blank. A file already at that path is deleted first.
+
 ### Controls
 
 - **Arrow Keys**: Move camera around the map (left/right/up/down in world coordinates)
@@ -52,58 +62,50 @@ cargo run
 
 ## 📁 Project Structure
 
-The codebase is organized for easy understanding and maintenance:
+One crate: a library with the game and a thin binary that configures Bevy.
 
 ```
 src/
-├── main.rs              # Application entry point
-├── lib.rs               # Module declarations and exports
-├── components/          # Game components (ECS data)
-│   └── mod.rs          # Selected, Moving, Controllable, UnitAnimations
-├── resources/           # Global game state
-│   └── mod.rs          # GameState, CameraSettings
-└── systems/             # Game logic systems
-    ├── mod.rs          # System module exports
-    ├── animation.rs    # Animation management
-    ├── camera.rs       # Camera controls
-    ├── input.rs        # Mouse/keyboard input handling
-    ├── movement.rs     # Unit movement logic
-    └── setup.rs        # Scene setup and initialization
+├── main.rs              # DefaultPlugins configuration, the two plugins, error handler
+├── shot.rs              # the --shot option of the binary (native only)
+├── lib.rs               # FrameSet, SimSet, SIM, sim_plugin(), view_plugin()
+└── legacy/              # the original systems, being replaced piece by piece
+    ├── mod.rs           # legacy::sim() and legacy::view(): every system registered in a chain
+    ├── types.rs         # components, messages and resources the legacy systems share
+    ├── setup.rs         # scene, camera, lights, units, obstacles
+    ├── spawn_resources.rs
+    ├── input.rs         # selection and orders
+    ├── movement.rs
+    ├── gathering.rs
+    ├── camera.rs
+    ├── animation.rs
+    ├── minimap.rs
+    └── ui.rs            # inventory panel
+tests/smoke.rs           # headless: sim_plugin builds and runs
+tests/legacy.rs          # headless: the whole game without a window; the chains and what they fix
+examples/model_viewer.rs # off-screen model renderer (see tools/README.md)
+tools/                   # model tools
+web/
+├── index.html           # loader page with the game canvas
+├── build.sh             # builds the web bundle into web/pkg and web/assets
+├── assets.txt           # the asset files the web bundle may contain
+└── tools/               # local static server and headless-Chrome check
 ```
 
 ### Key Concepts
 
-**Components** define what entities have:
-- `Selected`: Marks units as selected by player
-- `Moving`: Marks units that are currently moving
-- `Controllable`: Marks units that can be controlled
-- `UnitAnimations`: Stores animation references
-
-**Resources** store global state:
-- `GameState`: Current movement destination
-- `CameraSettings`: Enhanced camera parameters including bounds, edge scrolling, and zoom limits
-- `MinimapSettings`: Configuration for future minimap implementation
-
-**Systems** contain the game logic:
-- Input handling (selection, multi-selection, and movement commands)
-- Enhanced camera controls (movement, zoom, edge scrolling, and bounds)
-- Unit movement and animation updates
+- `sim_plugin` holds everything a headless test needs; `view_plugin` holds everything that needs a window. `main.rs` adds both.
+- Systems run in ordered sets. Per frame: `FrameSet::Input`, then the simulation (`SimSet::Orders`, `Plan`, `Move`, `Economy`, `Activity`), then `FrameSet::Camera` and `FrameSet::Present`. Inside a set, systems are registered as one explicit `.chain()`, so each sees the commands of the one before it.
+- Errors: a system that hits a state that should be impossible returns an error. Debug builds and tests panic on it; release builds log it and keep running. A real panic stays a panic in every build.
 
 ## 🎯 For New Developers
 
 ### Understanding the Code
 
-1. **Start with `main.rs`**: See how systems are registered and the game loop works
-2. **Look at `setup.rs`**: Understand how the game scene is initialized
-3. **Check `input.rs`**: See how player input is processed
-4. **Explore `movement.rs`**: Learn how units move around
-
-### Making Changes
-
-- **Add new unit types**: Create new components in `components/mod.rs`
-- **New game mechanics**: Add systems in the `systems/` folder
-- **UI elements**: Add new systems for UI handling
-- **Graphics**: Modify lighting and rendering in `setup.rs`
+1. **Start with `lib.rs`**: the sets and the two plugins
+2. **Then `legacy/mod.rs`**: which system runs in which set, and in what order
+3. **Look at `legacy/setup.rs`**: how the scene is built
+4. **Check `legacy/input.rs` and `legacy/movement.rs`**: how orders are given and carried out
 
 ### Key Learning Resources
 
@@ -111,7 +113,17 @@ src/
 - [ECS Pattern](https://bevy-cheatbook.github.io/programming/ecs.html) - Understanding Entity-Component-System
 - [Rust Book](https://doc.rust-lang.org/book/) - Learning Rust programming
 
-## 📝 Development Features
+## 📝 Development
+
+### Checks
+
+Run these before every commit. CI (`.github/workflows/ci.yml`) runs the same commands on the newest stable Rust and also builds the web bundle. It runs for pull requests and for pushes to `main`, and can be started by hand for any branch from the Actions tab.
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
 
 ### Fast Compilation
 
@@ -120,97 +132,64 @@ For faster development, use dynamic linking:
 cargo run --features bevy/dynamic_linking
 ```
 
-### WebAssembly Build
-
-The game can be compiled to WebAssembly for web deployment. A comprehensive build system is set up for optimal web performance.
-
-## 🌐 Web Deployment
+## 🌐 Web Build
 
 ### Prerequisites
 
-Install the required tools for WASM compilation:
-
 ```bash
-# Install the WASM target
+# The wasm target (rust-toolchain.toml already asks rustup for it)
 rustup target add wasm32-unknown-unknown
 
-# Install wasm-bindgen for JavaScript bindings
-# The CLI version must match the wasm-bindgen version in Cargo.lock (0.2.131 for Bevy 0.20.1)
+# wasm-bindgen CLI. Its version must equal the wasm-bindgen version in Cargo.lock;
+# web/build.sh checks this and stops with the right install command if it does not.
 cargo install wasm-bindgen-cli --version 0.2.131 --locked
 
-# Install wasm-opt for size optimization (via binaryen)
+# Optional: wasm-opt, part of binaryen. Used when it is on PATH; about 14% smaller .wasm.
 brew install binaryen  # macOS
 # or apt install binaryen  # Ubuntu
-# or choco install binaryen  # Windows
 ```
 
-### Building for Web
-
-The project includes optimized build profiles for WASM deployment:
+### Building
 
 ```bash
-# Build optimized WASM binary (use standard release for reliability)
-cargo build --release --target wasm32-unknown-unknown
-
-# Generate JavaScript bindings
-wasm-bindgen --out-dir wasm --target web --no-typescript target/wasm32-unknown-unknown/release/osrssg.wasm
-
-# Optional: Further optimize with wasm-opt (can cause compatibility issues)
-# wasm-opt -O --enable-bulk-memory-opt --enable-nontrapping-float-to-int --enable-reference-types --enable-sign-ext -o wasm/osrssg_bg_optimized.wasm wasm/osrssg_bg.wasm
+web/build.sh
 ```
 
-**Note**: While `wasm-opt` can reduce file size further, it may cause `LinkError`s with WebAssembly imports. The standard release build provides the best reliability.
+The script builds with the `wasm-release` profile (size-optimised, `panic = "abort"`), runs `wasm-bindgen` and `wasm-opt -Oz`, writes the module and its JS glue to `web/pkg/`, copies the files listed in `web/assets.txt` to `web/assets/`, and prints the raw and gzip size of the `.wasm`. Both output folders are git-ignored. Native `cargo build --release` uses a separate profile that optimises for speed.
 
-### Optimization Features
+With cargo 1.101 or newer the script also passes `trim-paths = "all"`, which keeps the folder names of the build machine out of the `.wasm`. An older cargo builds without it and the script says so; do not publish that build.
 
-The `Cargo.toml` includes specialized profiles for maximum size reduction:
-
-- **`wasm-release` profile**: Optimized specifically for web deployment
-- **Size optimization**: `opt-level = 'z'` for minimum binary size
-- **Link Time Optimization**: `lto = true` for better optimization
-- **Single codegen unit**: `codegen-units = 1` for improved LTO
-- **Panic behavior**: `panic = 'abort'` to reduce binary size
-- **Symbol stripping**: `strip = true` to remove debug symbols
-
-### Deployment Results
-
-Measured with Bevy 0.20.1 (release build, after `wasm-bindgen`, without `wasm-opt`):
-- **WASM file**: ~28MB (~7.7MB gzipped, which is what GitHub Pages serves)
-
-### GitHub Pages Setup
-
-The `web` branch contains the optimized deployment:
-
-1. **Automated GitHub Pages**: Deploys from the `web` branch
-2. **Optimized assets**: Includes compressed WASM and updated JavaScript
-3. **Enhanced HTML**: Improved loading states and responsive design
-4. **Asset management**: Proper handling of game assets and textures
-
-### Local Testing
-
-Test the web build locally:
+### Running it locally
 
 ```bash
-# Navigate to your built web files
-cd wasm/
-
-# Start a local server
-python3 -m http.server 8080
-
-# Open http://localhost:8080 in your browser
+python3 web/tools/serve.py web 8080    # then open http://localhost:8080
 ```
 
-### Deployment Workflow
+`web/tools/serve.py` is a small static server that answers like GitHub Pages (gzip, `application/wasm`, short cache lifetime). Any static file server works.
 
-1. **Make changes** on the `main` branch
-2. **Build optimized WASM** using the commands above  
-3. **Switch to `web` branch** and update with optimized files
-4. **Commit and push** to trigger GitHub Pages deployment
+To check the page without opening a browser window, `web/tools/cdp_run.mjs` (Node 22 or newer, no npm packages) loads it in headless Chrome, waits for the loader's boot report, keeps the page running for `SETTLE_MS` more (3 seconds unless set), and exits non-zero on a timeout or on any error in the console up to then:
+
+```bash
+SCREENSHOT=page.png SETTLE_MS=5000 node web/tools/cdp_run.mjs http://127.0.0.1:8080/
+```
+
+### Build size and speed
+
+One row per stage of the rebuild, measured on the output of `web/build.sh` (`web/pkg/game_bg.wasm`, sizes in bytes). The benchmark columns are filled in once the benchmark exists.
+
+| Stage | wasm raw | gzip -9 | gzip -5 (about what GitHub Pages transfers) | Native bench | Browser bench |
+|---|---:|---:|---:|---|---|
+| Before the rebuild (commit 3f8b3f5, old release profile, no `wasm-opt`; from an earlier size study) | 27,907,607 | 7,667,869 | 7,797,192 | - | - |
+| 1 skeleton | 24,034,760 | 7,586,410 | 7,699,996 | - | - |
+
+### Deployment
+
+CI builds the web bundle and prints its size. It uploads and deploys nothing. The live demo is published by hand from the `web` branch.
 
 ## 🤝 Contributing
 
 1. **Code Style**: Follow Rust conventions and add comments for complex logic
-2. **Testing**: Test your changes with `cargo run`
+2. **Testing**: Run the checks above, then try your change with `cargo run`
 3. **Documentation**: Update README if adding new features
 4. **Modularity**: Keep systems focused on single responsibilities
 
