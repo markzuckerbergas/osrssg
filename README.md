@@ -2,21 +2,16 @@
 
 A real-time strategy game that merges the immersive world of Old School RuneScape with the gameplay mechanics of strategy games like Age of Empires 2.
 
-## 🎮 Game Features
+You control two characters, Alder and Brook. Each has its own bag, health and skills; the house in the middle is the bank they share.
 
-- **Precise Unit Selection**: Left-click anywhere on a character (legs, torso, head) to select them
-- **AoE2-Style Tile-Based Selection**: Drag to create a selection box that selects units based on their tile positions (inspired by Age of Empires 2)
-  - Uses tile-based logic for precise, predictable selection
-  - Consistent with the grid-based movement system
-  - Perfect for OSRS-style tile interaction combined with RTS precision
-- **Movement Commands**: Right-click to move selected units  
-- **Enhanced Camera System**: Classic RTS-style view with multiple control options
-  - **Arrow Keys**: Manual camera movement (left/right/up/down in world coordinates)
-  - **Edge Scrolling**: Move camera by moving mouse to screen edges
-  - **Camera Bounds**: Prevents camera from moving too far from action area
-  - **Fixed Zoom**: Standard zoom level for optimal gameplay visibility
-  - **Minimap**: Bottom-right overlay showing game area, player positions, and camera viewport (Press M to toggle)
-- **Smooth Animations**: Walking and idle animations for units
+## 🎮 The game
+
+- **Smith**: pick up the pickaxe, mine copper and tin, smelt them into bars in the furnace, and make a bronze sword at the anvil.
+- **Cook**: pick up the hatchet, chop trees for logs, beat a cow for meat, and cook it over the logs at the fire. A meal restores health; a beginner burns some.
+- **Tools**: trees need the hatchet, rocks need the pickaxe. There is one of each, and they can change hands through the bank.
+- **Skills**: Woodcutting, Mining, Smithing, Cooking, Attack, Strength and Defence, up to level 40. A higher level gathers more often, works faster, burns less and hits harder.
+- **Combat**: a swing first rolls whether it lands (Attack against Defence) and then for how much (Strength and weapon). Cows hit back. A character at 0 health gets up again after ten seconds and keeps its bag.
+- **Helpers**: a full gatherer walks to the bank and returns by itself, moves on when a tree or rock is used up, a station fetches its materials from the bank, and a badly hurt character eats a meal from the bag.
 
 ## 🛠️ Technology Stack
 
@@ -53,59 +48,63 @@ cargo run -- --shot out.png   # runs 120 frames, saves a 1280x720 PNG, exits
 
 ### Controls
 
-- **Arrow Keys**: Move camera around the map (left/right/up/down in world coordinates)
-- **Mouse Edge Scrolling**: Move mouse to screen edges to scroll camera
-- **Left Click**: Select a unit (click anywhere on the character model)
-- **Left Click + Drag**: Create a selection box to select multiple units
-- **Right Click**: Move selected unit(s) to clicked location
-- **M Key**: Toggle minimap visibility
+| | |
+|---|---|
+| Left-click, or drag a box | select (Shift adds) |
+| Right-click | walk, gather, pick up, craft, attack or bank, depending on what is there |
+| `1`, `2`, or a card on the left | select a character; again: look there |
+| `A` / `S` | select both / stop |
+| Arrow keys, middle-drag, minimap | move the camera |
+| `Space` / wheel / `M` | look at the selected character / zoom / hide the minimap |
+| Bag: left / right-click | eat / put all of that kind into the bank |
+| Bank: left / right-click | fetch one / as many as fit |
 
 ## 📁 Project Structure
 
-One crate: a library with the game and a thin binary that configures Bevy.
-
 ```
 src/
-├── main.rs              # DefaultPlugins configuration, the two plugins, error handler
-├── shot.rs              # the --shot option of the binary (native only)
-├── lib.rs               # FrameSet, SimSet, SIM, sim_plugin(), view_plugin()
-└── legacy/              # the original systems, being replaced piece by piece
-    ├── mod.rs           # legacy::sim() and legacy::view(): every system registered in a chain
-    ├── types.rs         # components, messages and resources the legacy systems share
-    ├── setup.rs         # scene, camera, lights, units, obstacles
-    ├── spawn_resources.rs
-    ├── input.rs         # selection and orders
-    ├── movement.rs
-    ├── gathering.rs
-    ├── camera.rs
-    ├── animation.rs
-    ├── minimap.rs
-    └── ui.rs            # inventory panel
-tests/smoke.rs           # headless: sim_plugin builds and runs
-tests/legacy.rs          # headless: the whole game without a window; the chains and what they fix
-examples/model_viewer.rs # off-screen model renderer (see tools/README.md)
-tools/                   # model tools
-web/
-├── index.html           # loader page with the game canvas
-├── build.sh             # builds the web bundle into web/pkg and web/assets
-├── assets.txt           # the asset files the web bundle may contain
-└── tools/               # local static server and headless-Chrome check
+├── main.rs         # window, engine set-up, error handler
+├── shot.rs         # --shot
+├── bench.rs        # --bench and ?bench=
+├── sim/            # the game without a window; knows nothing about view/
+│   ├── mod.rs      # sim_plugin: the systems and their order, Feedback, Milestones
+│   ├── defs.rs     # every number and name: items, nodes, recipes, buildings, units
+│   ├── world.rs    # the map: what stands where, regrowth, the herd
+│   ├── grid.rs     # blocked cells, who holds which cell
+│   ├── nav.rs      # path search, spreading a group over cells
+│   ├── units.rs    # tile movement
+│   ├── orders.rs   # IssueOrder and UnitOrder; errands
+│   ├── work.rs     # gathering and crafting
+│   ├── combat.rs   # hits, health, food
+│   ├── items.rs    # bags, the bank, items on the ground
+│   └── skills.rs   # experience and levels
+└── view/           # draws sim/ and turns clicks into orders
+    ├── visuals.rs  # which model a thing has, animations, what is in the hand
+    ├── pointer.rs  # mouse and keyboard
+    ├── hud.rs, overlay.rs, minimap.rs
+    └── camera.rs, ground.rs
+tests/game.rs       # the whole loop played headless, and random orders
+tools/, examples/   # models from code, model viewer (tools/README.md)
+web/                # loader page, build script, local server, headless-Chrome check
 ```
 
 ### Key Concepts
 
-- `sim_plugin` holds everything a headless test needs; `view_plugin` holds everything that needs a window. `main.rs` adds both.
-- Systems run in ordered sets. Per frame: `FrameSet::Input`, then the simulation (`SimSet::Orders`, `Plan`, `Move`, `Economy`, `Activity`), then `FrameSet::Camera` and `FrameSet::Present`. Inside a set, systems are registered as one explicit `.chain()`, so each sees the commands of the one before it.
-- Errors: a system that hits a state that should be impossible returns an error. Debug builds and tests panic on it; release builds log it and keep running. A real panic stays a panic in every build.
+- The simulation runs 20 times a second, whatever the frame rate. It has no access to the mouse, the clock or the screen: a run depends only on the map seed and the orders, which is what makes the tests exact.
+- Everything a unit is told goes through one `IssueOrder` message, and everything it is doing is one `UnitOrder`. A new order replaces the old one as a whole.
+- A unit holds one tile and reserves the next before it steps. The view blends between ticks, so motion is smooth.
+- The simulation reports with `Feedback` messages (hits, level-ups, refusals); the view shows them.
+- Errors: a system that hits a state that should be impossible returns an error. Debug builds and tests panic on it; release builds log it and keep running.
+
+### Adding things
+
+- **An item**: a line in `ItemId` and its entry in `defs.rs`, a model, an icon, and both files in `web/assets.txt`.
+- **A recipe or a station**: `RecipeId` and `BuildingKind` in `defs.rs`, a place in `BUILDINGS` in `world.rs`.
+- **Balance**: only `defs.rs`, and the formulas at the top of `combat.rs` and `skills.rs`.
+
+The compiler points out every table a new entry is missing from, and tests check that its files exist.
 
 ## 🎯 For New Developers
-
-### Understanding the Code
-
-1. **Start with `lib.rs`**: the sets and the two plugins
-2. **Then `legacy/mod.rs`**: which system runs in which set, and in what order
-3. **Look at `legacy/setup.rs`**: how the scene is built
-4. **Check `legacy/input.rs` and `legacy/movement.rs`**: how orders are given and carried out
 
 ### Key Learning Resources
 
@@ -175,12 +174,20 @@ SCREENSHOT=page.png SETTLE_MS=5000 node web/tools/cdp_run.mjs http://127.0.0.1:8
 
 ### Build size and speed
 
-One row per stage of the rebuild, measured on the output of `web/build.sh` (`web/pkg/game_bg.wasm`, sizes in bytes). The benchmark columns are filled in once the benchmark exists.
+`cargo run --release -- --bench 200`, or `?bench=200` at the end of the page's address, runs a larger map with 200 extra characters walking about, and logs a line that starts with `BENCH` after 14 seconds. To measure a browser beyond the display's refresh rate, start it without a frame limit:
 
-| Stage | wasm raw | gzip -9 | gzip -5 (about what GitHub Pages transfers) | Native bench | Browser bench |
-|---|---:|---:|---:|---|---|
-| Before the rebuild (commit 3f8b3f5, old release profile, no `wasm-opt`; from an earlier size study) | 27,907,607 | 7,667,869 | 7,797,192 | - | - |
-| 1 skeleton | 24,034,760 | 7,586,410 | 7,699,996 | - | - |
+```bash
+CHROME_FLAGS='--disable-frame-rate-limit --disable-gpu-vsync' SETTLE_MS=14500 SHOW_LOGS=60 \
+  node web/tools/cdp_run.mjs 'http://127.0.0.1:8080/?bench=200' | grep BENCH
+```
+
+Sizes in bytes, frame times in headless Chrome on an Apple M4 Pro (median / 95th percentile). A native run there stays at the display's 120 Hz with 200 units.
+
+| Version | wasm raw | gzip -5 (about what GitHub Pages transfers) | 20 units | 200 units |
+|---|---:|---:|---|---|
+| Before the rebuild (3f8b3f5) | 27,907,607 | 7,797,192 | - | - |
+| Skeleton (51ca7fc) | 24,034,760 | 7,699,996 | - | - |
+| The game loop | 20,763,663 | 6,442,235 | 1.5 / 2.0 ms | 4.9 / 5.3 ms |
 
 ### Deployment
 
@@ -193,31 +200,15 @@ CI builds the web bundle and prints its size. It uploads and deploys nothing. Th
 3. **Documentation**: Update README if adding new features
 4. **Modularity**: Keep systems focused on single responsibilities
 
-## 🎯 Next Steps & TODOs
+## 🎯 Ideas for later
 
-### Immediate Improvements
-- [x] Multiple unit selection (AoE2-style tile-based drag selection box)
-- [ ] Unit health and combat system
-- [x] Resource gathering mechanics
-- [ ] Building construction
-
-### Camera Enhancements
-- [x] Edge scrolling (move camera when mouse near screen edge)
-- [x] Minimap for navigation
-- [x] Camera bounds (prevent moving too far from action)
-
-### Gameplay Features
-- [ ] Different unit types (workers, soldiers, etc.)
-- [ ] Fog of war
-- [ ] AI opponents
-- [ ] Save/load game state
+- Building construction, more metals and armour
+- Enemies that attack, fog of war
+- Saving the game
+- Touch controls
 
 ## 📖 Web Demo
 
 See the live demo: [https://markzuckerbergas.github.io/osrssg/](https://markzuckerbergas.github.io/osrssg/)
 
 The web build source is available in the `web` branch.
-
-
-
-

@@ -1,0 +1,613 @@
+//! The game played headless, through the same messages the mouse writes.
+
+use std::collections::HashMap;
+
+use bevy::{prelude::*, time::TimeUpdateStrategy};
+use osrssg::sim::{
+    combat::Vitals,
+    defs::{BuildingKind, ItemId, ResourceKind, UnitKind},
+    grid::{cell_centre, Grid},
+    items::{Bag, Bank, GroundItem},
+    orders::{IssueOrder, Order, UnitOrder},
+    sim_plugin,
+    skills::{Skill, Skills},
+    units::{Character, Footprint, Mover, Tile},
+    world::{Building, MapSpec, ResourceNode, Roam},
+    Feedback, Milestones, Refusal,
+};
+use rand::{rngs::ChaCha8Rng, RngExt, SeedableRng};
+
+struct Game {
+    app: App,
+    heard: Vec<Feedback>,
+}
+
+impl Game {
+    fn new(seed: u64) -> Self {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, sim_plugin))
+            .insert_resource(TimeUpdateStrategy::FixedTimesteps(1))
+            .insert_resource(MapSpec { seed, ..default() });
+        app.update();
+        Self {
+            app,
+            heard: Vec::new(),
+        }
+    }
+
+    fn world(&mut self) -> &mut World {
+        self.app.world_mut()
+    }
+
+    fn tick(&mut self) {
+        self.app.update();
+        let mut heard = Vec::new();
+        self.world()
+            .resource_mut::<Messages<Feedback>>()
+            .drain()
+            .for_each(|m| heard.push(m));
+        self.heard.extend(heard);
+    }
+
+    /// Ticks until the condition holds and returns how many ticks that took.
+    fn until(&mut self, what: &str, limit: u32, mut done: impl FnMut(&mut Self) -> bool) -> u32 {
+        for n in 0..limit {
+            if done(self) {
+                return n;
+            }
+            self.tick();
+        }
+        panic!("not within {limit} ticks: {what}");
+    }
+
+    fn character(&mut self, index: u8) -> Entity {
+        self.find::<Character>(|c| c.index == index).unwrap()
+    }
+
+    fn find<C: Component>(&mut self, is: impl Fn(&C) -> bool) -> Option<Entity> {
+        let world = self.world();
+        let mut q = world.query::<(Entity, &C)>();
+        q.iter(world).find(|(_, c)| is(c)).map(|(e, _)| e)
+    }
+
+    /// The live node of a kind nearest to a unit.
+    fn node(&mut self, kind: ResourceKind, unit: Entity) -> Entity {
+        let from = self.get::<Tile>(unit).0;
+        let world = self.world();
+        let mut q = world.query::<(Entity, &ResourceNode, &Footprint)>();
+        q.iter(world)
+            .filter(|(_, n, _)| n.kind == kind && n.remaining > 0)
+            .min_by_key(|(_, _, at)| (at.min - from).length_squared())
+            .unwrap()
+            .0
+    }
+
+    fn building(&mut self, kind: BuildingKind) -> Entity {
+        self.find::<Building>(|b| b.kind == kind).unwrap()
+    }
+
+    fn ground(&mut self, item: ItemId) -> Option<Entity> {
+        self.find::<GroundItem>(|g| g.item == item)
+    }
+
+    fn cow(&mut self) -> Entity {
+        self.find::<Roam>(|_| true).unwrap()
+    }
+
+    fn get<C: Component + Clone>(&mut self, e: Entity) -> C {
+        self.world().get::<C>(e).unwrap().clone()
+    }
+
+    fn order(&mut self, unit: Entity, order: Order) {
+        self.world().write_message(IssueOrder {
+            units: vec![unit],
+            order,
+        });
+    }
+
+    fn click(&mut self, unit: Entity, target: Entity) {
+        self.order(unit, Order::Interact { target });
+    }
+
+    fn give(&mut self, unit: Entity, item: ItemId, n: u32) {
+        for _ in 0..n {
+            assert!(self.world().get_mut::<Bag>(unit).unwrap().add(item));
+        }
+    }
+
+    fn count(&mut self, unit: Entity, item: ItemId) -> u32 {
+        self.get::<Bag>(unit).count(item)
+    }
+
+    fn banked(&mut self, item: ItemId) -> u32 {
+        self.world().resource::<Bank>().count(item)
+    }
+
+    fn is_idle(&mut self, unit: Entity) -> bool {
+        self.get::<UnitOrder>(unit) == UnitOrder::Idle
+    }
+
+    fn refused(&self, unit: Entity) -> Option<Refusal> {
+        self.heard.iter().rev().find_map(|f| match f {
+            Feedback::Refused { unit: u, why } if *u == unit => Some(*why),
+            _ => None,
+        })
+    }
+
+    /// Every item of a kind, wherever it is.
+    fn everywhere(&mut self, item: ItemId) -> u32 {
+        let banked = self.banked(item);
+        let world = self.world();
+        let bags: u32 = world
+            .query::<&Bag>()
+            .iter(world)
+            .map(|b| b.count(item))
+            .sum();
+        let ground: u32 = world
+            .query::<&GroundItem>()
+            .iter(world)
+            .filter(|g| g.item == item)
+            .map(|g| g.count)
+            .sum();
+        banked + bags + ground
+    }
+
+    /// What must be true after every tick, whatever was ordered.
+    fn check(&mut self) {
+        let grid = self.world().resource::<Grid>().clone();
+        let world = self.world();
+        let mut holders: HashMap<IVec2, Entity> = HashMap::new();
+        let mut held = 0;
+        for (unit, tile, mover) in world.query::<(Entity, &Tile, &Mover)>().iter(world) {
+            assert!(grid.walkable(tile.0), "a unit stands in an obstacle");
+            assert_eq!(grid.occupant(tile.0), Some(unit), "a unit lost its cell");
+            assert_eq!(holders.insert(tile.0, unit), None, "two units on one cell");
+            if !mover.is_stepping() {
+                assert_eq!(mover.curr, cell_centre(tile.0));
+            }
+            assert!(mover.prev.distance(mover.curr) < 0.2, "a unit jumped");
+            held += 1 + usize::from(mover.is_stepping());
+        }
+        let occupied = (0..grid.size().y)
+            .flat_map(|y| (0..grid.size().x).map(move |x| IVec2::new(x, y)))
+            .filter(|c| grid.occupant(*c).is_some())
+            .count();
+        assert!(occupied <= held, "a cell is held by nobody");
+        for (vitals, _) in world.query::<(&Vitals, &UnitKind)>().iter(world) {
+            assert!(vitals.hp <= vitals.max_hp);
+        }
+        for tool in [ItemId::Hatchet, ItemId::Pickaxe] {
+            assert_eq!(self.everywhere(tool), 1, "{tool:?} was lost or copied");
+        }
+    }
+}
+
+/// The whole loop with nothing but right-clicks: both tools, both ores, a bar, a sword, logs,
+/// a cow, a cooked meal, and eating it.
+#[test]
+fn the_whole_loop_can_be_played() {
+    for seed in [7, 1] {
+        let mut g = Game::new(seed);
+        let (cook, smith) = (g.character(0), g.character(1));
+        let (hatchet, pickaxe) = (
+            g.ground(ItemId::Hatchet).unwrap(),
+            g.ground(ItemId::Pickaxe).unwrap(),
+        );
+        g.click(cook, hatchet);
+        g.click(smith, pickaxe);
+        g.until("tools picked up", 200, |g| {
+            g.count(cook, ItemId::Hatchet) == 1 && g.count(smith, ItemId::Pickaxe) == 1
+        });
+
+        // Both work at the same time.
+        let tree = g.node(ResourceKind::Tree, cook);
+        g.click(cook, tree);
+        let copper = g.node(ResourceKind::CopperRock, smith);
+        g.click(smith, copper);
+        g.until("copper", 3000, |g| g.count(smith, ItemId::CopperOre) >= 2);
+        let tin = g.node(ResourceKind::TinRock, smith);
+        g.click(smith, tin);
+        g.until("tin and logs", 4000, |g| {
+            g.count(smith, ItemId::TinOre) >= 2 && g.count(cook, ItemId::Logs) >= 6
+        });
+
+        let furnace = g.building(BuildingKind::Furnace);
+        g.click(smith, furnace);
+        let cow = g.cow();
+        g.click(cook, cow);
+        g.until("bars", 1000, |g| g.count(smith, ItemId::BronzeBar) >= 2);
+        let anvil = g.building(BuildingKind::Anvil);
+        g.click(smith, anvil);
+        let ticks = g.until("sword", 1000, |g| g.count(smith, ItemId::BronzeSword) >= 1);
+        assert!(ticks > 100);
+
+        // Help with the sword until there is meat, then cook until a meal succeeds.
+        let mut meals = 0;
+        g.until("a cooked meal", 20_000, |g| {
+            if g.count(cook, ItemId::CookedMeat) > 0 {
+                return true;
+            }
+            meals += 1;
+            if meals % 40 == 1 {
+                let raw = g.count(cook, ItemId::RawMeat);
+                if raw >= 2 && !matches!(g.get(cook), UnitOrder::Craft { .. }) {
+                    let fire = g.building(BuildingKind::Fire);
+                    g.click(cook, fire);
+                } else if raw == 0 && g.is_idle(cook) {
+                    let cow = g.cow();
+                    g.click(cook, cow);
+                }
+            }
+            false
+        });
+        g.until("eaten", 2000, |g| {
+            g.order(
+                cook,
+                Order::Eat {
+                    item: ItemId::CookedMeat,
+                },
+            );
+            g.tick();
+            g.world().resource::<Milestones>().eaten
+        });
+
+        let skills: Skills = g.get(smith);
+        for skill in [Skill::Mining, Skill::Smithing] {
+            assert!(skills.level(skill) >= 2, "{skill:?}");
+        }
+        let skills: Skills = g.get(cook);
+        for skill in [
+            Skill::Woodcutting,
+            Skill::Attack,
+            Skill::Strength,
+            Skill::Cooking,
+        ] {
+            assert!(skills.xp(skill) > 0, "{skill:?}");
+        }
+        g.check();
+    }
+}
+
+#[test]
+fn trees_need_the_hatchet_and_rocks_the_pickaxe() {
+    let mut g = Game::new(7);
+    let a = g.character(0);
+    let hatchet = g.ground(ItemId::Hatchet).unwrap();
+    for (kind, tool) in [
+        (ResourceKind::Tree, ItemId::Hatchet),
+        (ResourceKind::CopperRock, ItemId::Pickaxe),
+        (ResourceKind::TinRock, ItemId::Pickaxe),
+    ] {
+        let node = g.node(kind, a);
+        g.click(a, node);
+        g.tick();
+        g.tick();
+        assert_eq!(g.refused(a), Some(Refusal::NeedsTool(tool)));
+        assert!(g.is_idle(a));
+    }
+    g.click(a, hatchet);
+    g.until("hatchet", 200, |g| g.count(a, ItemId::Hatchet) == 1);
+    let rock = g.node(ResourceKind::CopperRock, a);
+    g.click(a, rock);
+    g.tick();
+    g.tick();
+    assert_eq!(g.refused(a), Some(Refusal::NeedsTool(ItemId::Pickaxe)));
+    let tree = g.node(ResourceKind::Tree, a);
+    g.click(a, tree);
+    g.until("logs", 2000, |g| g.count(a, ItemId::Logs) > 0);
+}
+
+#[test]
+fn a_full_gatherer_banks_and_goes_back_to_work() {
+    let mut g = Game::new(7);
+    let a = g.character(0);
+    let hatchet = g.ground(ItemId::Hatchet).unwrap();
+    g.click(a, hatchet);
+    g.until("hatchet", 200, |g| g.count(a, ItemId::Hatchet) == 1);
+    g.give(a, ItemId::Logs, 17);
+    let tree = g.node(ResourceKind::Tree, a);
+    g.click(a, tree);
+    g.until("banked", 5000, |g| g.banked(ItemId::Logs) >= 19);
+    assert_eq!(g.count(a, ItemId::Hatchet), 1, "the tool stays in the bag");
+    g.until("back at work", 3000, |g| g.count(a, ItemId::Logs) >= 3);
+}
+
+#[test]
+fn a_move_order_ends_gathering_for_good() {
+    let mut g = Game::new(7);
+    let a = g.character(0);
+    g.give(a, ItemId::Logs, 1);
+    let hatchet = g.ground(ItemId::Hatchet).unwrap();
+    g.click(a, hatchet);
+    g.until("hatchet", 200, |g| g.count(a, ItemId::Hatchet) == 1);
+    let tree = g.node(ResourceKind::Tree, a);
+    g.click(a, tree);
+    g.until("chopping", 2000, |g| g.count(a, ItemId::Logs) > 1);
+    let to = IVec2::new(24, 32);
+    g.order(a, Order::Move { to });
+    g.until("arrived", 1000, |g| {
+        g.is_idle(a) && g.get::<Tile>(a).0 == to
+    });
+    let logs = g.count(a, ItemId::Logs);
+    for _ in 0..400 {
+        g.tick();
+    }
+    assert_eq!(g.get::<Tile>(a).0, to);
+    assert_eq!(g.count(a, ItemId::Logs), logs);
+}
+
+#[test]
+fn nodes_run_out_and_grow_back() {
+    let mut g = Game::new(7);
+    let a = g.character(0);
+    let hatchet = g.ground(ItemId::Hatchet).unwrap();
+    g.click(a, hatchet);
+    g.until("hatchet", 200, |g| g.count(a, ItemId::Hatchet) == 1);
+    let tree = g.node(ResourceKind::Tree, a);
+    g.click(a, tree);
+    g.until("empty", 3000, |g| {
+        g.get::<ResourceNode>(tree).remaining == 0
+    });
+    assert_eq!(g.count(a, ItemId::Logs), ResourceKind::Tree.def().amount);
+    g.until("next tree", 3000, |g| {
+        g.count(a, ItemId::Logs) > ResourceKind::Tree.def().amount
+    });
+    g.until("grown", 700, |g| g.get::<ResourceNode>(tree).remaining > 0);
+}
+
+#[test]
+fn a_station_fetches_its_materials_from_the_bank() {
+    let mut g = Game::new(7);
+    let a = g.character(0);
+    let furnace = g.building(BuildingKind::Furnace);
+    g.click(a, furnace);
+    g.tick();
+    g.tick();
+    assert!(matches!(g.refused(a), Some(Refusal::NeedsInputs(_))));
+
+    g.give(a, ItemId::CopperOre, 3);
+    g.give(a, ItemId::TinOre, 3);
+    let house = g.building(BuildingKind::House);
+    g.click(a, house);
+    g.until("stored", 500, |g| g.banked(ItemId::TinOre) == 3);
+    g.click(a, furnace);
+    g.until("three bars", 2000, |g| g.count(a, ItemId::BronzeBar) == 3);
+    g.until("done", 10, |g| g.is_idle(a));
+    assert_eq!(g.everywhere(ItemId::CopperOre), 0);
+}
+
+#[test]
+fn an_interrupted_job_costs_no_material() {
+    let mut g = Game::new(7);
+    let a = g.character(0);
+    g.give(a, ItemId::BronzeBar, 2);
+    let anvil = g.building(BuildingKind::Anvil);
+    g.click(a, anvil);
+    g.until("working", 500, |g| {
+        matches!(
+            g.get(a),
+            UnitOrder::Craft {
+                phase: osrssg::sim::orders::CraftPhase::Work { .. },
+                ..
+            }
+        )
+    });
+    g.order(a, Order::Stop);
+    for _ in 0..200 {
+        g.tick();
+    }
+    assert_eq!(g.count(a, ItemId::BronzeBar), 2);
+    assert_eq!(g.count(a, ItemId::BronzeSword), 0);
+}
+
+#[test]
+fn a_tool_can_change_hands_through_the_bank() {
+    let mut g = Game::new(7);
+    let (a, b) = (g.character(0), g.character(1));
+    let hatchet = g.ground(ItemId::Hatchet).unwrap();
+    g.click(a, hatchet);
+    g.until("hatchet", 200, |g| g.count(a, ItemId::Hatchet) == 1);
+    let item = ItemId::Hatchet;
+    g.order(a, Order::Store { item });
+    g.until("stored", 500, |g| g.banked(item) == 1);
+    g.order(b, Order::Take { item, count: 1 });
+    g.until("taken", 500, |g| g.count(b, item) == 1);
+    g.check();
+}
+
+#[test]
+fn the_sword_wins_fights_faster_than_fists() {
+    let mut seconds = [0.0; 2];
+    for (armed, total) in seconds.iter_mut().enumerate() {
+        for seed in 0..30 {
+            let mut g = Game::new(seed);
+            let a = g.character(0);
+            g.give(a, ItemId::CookedMeat, 5);
+            if armed == 1 {
+                g.give(a, ItemId::BronzeSword, 1);
+            }
+            let cow = g.cow();
+            g.click(a, cow);
+            g.until("engaged", 2000, |g| {
+                matches!(g.get(a), UnitOrder::Attack { engaged: true, .. })
+            });
+            let ticks = g.until("cow down", 6000, |g| g.count(a, ItemId::RawMeat) >= 2);
+            *total += ticks as f32 / 20.0 / 30.0;
+        }
+    }
+    println!(
+        "seconds per cow: fists {:.1}, sword {:.1}",
+        seconds[0], seconds[1]
+    );
+    assert!(seconds[1] < seconds[0] * 0.6, "{seconds:?}");
+    assert!((8.0..35.0).contains(&seconds[0]), "{seconds:?}");
+}
+
+#[test]
+fn a_knocked_out_character_gets_up_with_its_bag() {
+    let mut g = Game::new(7);
+    let a = g.character(0);
+    g.give(a, ItemId::BronzeBar, 3);
+    g.world().get_mut::<Vitals>(a).unwrap().hp = 1;
+    let cow = g.cow();
+    g.click(a, cow);
+    g.until("down", 5000, |g| {
+        // Keep it at the brink: resting on the way would heal it.
+        if g.get::<Vitals>(a).hp > 1 {
+            g.world().get_mut::<Vitals>(a).unwrap().hp = 1;
+        }
+        matches!(g.get(a), UnitOrder::Downed { .. })
+    });
+    g.order(a, Order::Move { to: IVec2::ZERO });
+    g.tick();
+    assert!(matches!(g.get(a), UnitOrder::Downed { .. }), "orders wait");
+    g.until("up", 260, |g| g.is_idle(a));
+    let vitals: Vitals = g.get(a);
+    assert_eq!(vitals.hp, vitals.max_hp / 2);
+    assert_eq!(g.count(a, ItemId::BronzeBar), 3);
+}
+
+#[test]
+fn killed_cows_are_replaced() {
+    let mut g = Game::new(7);
+    let cow = g.cow();
+    let herd = |g: &mut Game| {
+        let world = g.world();
+        world.query::<&Roam>().iter(world).count()
+    };
+    let before = herd(&mut g);
+    let a = g.character(0);
+    g.give(a, ItemId::BronzeSword, 1);
+    g.click(a, cow);
+    g.until("one gone", 3000, |g| herd(g) < before);
+    g.order(
+        a,
+        Order::Move {
+            to: IVec2::new(24, 30),
+        },
+    );
+    g.until("herd is back", 1500, |g| herd(g) == before);
+}
+
+#[test]
+fn two_characters_walking_into_each_other_pass() {
+    let mut g = Game::new(7);
+    let (a, b) = (g.character(0), g.character(1));
+    let (at_a, at_b) = (g.get::<Tile>(a).0, g.get::<Tile>(b).0);
+    g.order(a, Order::Move { to: at_b });
+    g.order(b, Order::Move { to: at_a });
+    // The first order finds the cell taken and settles beside it; repeat now that both walk.
+    g.tick();
+    g.order(
+        a,
+        Order::Move {
+            to: at_b + IVec2::X,
+        },
+    );
+    g.order(
+        b,
+        Order::Move {
+            to: at_a - IVec2::X,
+        },
+    );
+    g.until("both there", 400, |g| {
+        g.check();
+        g.get::<Tile>(a).0 == at_b + IVec2::X && g.get::<Tile>(b).0 == at_a - IVec2::X
+    });
+}
+
+#[test]
+fn an_order_outside_the_map_ends_at_its_edge() {
+    let mut g = Game::new(7);
+    let a = g.character(0);
+    g.order(
+        a,
+        Order::Move {
+            to: IVec2::new(-20, 90),
+        },
+    );
+    g.until("at the corner", 1500, |g| {
+        g.get::<Tile>(a).0 == IVec2::new(0, 47)
+    });
+}
+
+fn random_order(rng: &mut ChaCha8Rng, g: &mut Game) -> Order {
+    let targets: Vec<Entity> = {
+        let world = g.world();
+        let mut q = world.query_filtered::<Entity, Or<(With<Footprint>, With<Tile>)>>();
+        let mut all: Vec<_> = q.iter(world).collect();
+        all.sort(); // the order of a query is not part of the game
+        all
+    };
+    let item = ItemId::ALL[rng.random_range(0..ItemId::ALL.len())];
+    match rng.random_range(0..12) {
+        0 => Order::Stop,
+        1 | 2 => Order::Move {
+            to: IVec2::new(rng.random_range(-3..52), rng.random_range(-3..52)),
+        },
+        3 => Order::Store { item },
+        4 => Order::Take {
+            item,
+            count: rng.random_range(1..25),
+        },
+        5 => Order::Eat { item },
+        _ => Order::Interact {
+            target: targets[rng.random_range(0..targets.len())],
+        },
+    }
+}
+
+/// Where everything ended up.
+type Outcome = ([(Tile, Bag, Skills); 2], Bank);
+
+/// Ten minutes of nonsense orders. Nothing may be lost, stuck in a wall, or panic.
+fn play_nonsense(seed: u64, disturb: bool) -> Outcome {
+    #[derive(Component)]
+    struct Marker;
+    let mut g = Game::new(seed);
+    let mut rng = ChaCha8Rng::seed_from_u64(seed + 100);
+    let crew = [g.character(0), g.character(1)];
+    for tick in 0..12_000u32 {
+        if rng.random_range(0..60) == 0 {
+            let unit = crew[rng.random_range(0..2)];
+            let order = random_order(&mut rng, &mut g);
+            g.order(unit, order);
+        }
+        if disturb && tick % 7 == 0 {
+            let unit = crew[(tick % 2) as usize];
+            if tick % 3 == 0 {
+                g.world().entity_mut(unit).insert(Marker);
+            } else {
+                g.world().entity_mut(unit).remove::<Marker>();
+            }
+        }
+        g.tick();
+        g.check();
+    }
+    let bank = g.world().resource::<Bank>().clone();
+    let crew = crew.map(|c| (g.get::<Tile>(c), g.get::<Bag>(c), g.get::<Skills>(c)));
+    (crew, bank)
+}
+
+#[test]
+fn nonsense_orders_break_nothing_1() {
+    play_nonsense(1, false);
+}
+
+#[test]
+fn nonsense_orders_break_nothing_2() {
+    play_nonsense(2, false);
+}
+
+#[test]
+fn nonsense_orders_break_nothing_3() {
+    play_nonsense(3, false);
+}
+
+/// Components coming and going on a unit, as when it is selected, change the order in which
+/// queries visit units. That must not change what happens.
+#[test]
+fn the_same_orders_always_end_the_same() {
+    let plain = std::thread::spawn(|| play_nonsense(9, false));
+    assert_eq!(play_nonsense(9, true), plain.join().unwrap());
+}

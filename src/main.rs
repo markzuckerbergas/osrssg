@@ -1,5 +1,6 @@
-use bevy::{app::PluginGroupBuilder, asset::AssetMetaCheck, prelude::*};
+use bevy::{app::PluginGroupBuilder, asset::AssetMetaCheck, prelude::*, window::PresentMode};
 
+mod bench;
 #[cfg(not(target_arch = "wasm32"))]
 mod shot;
 
@@ -11,16 +12,24 @@ fn main() -> AppExit {
         return app.run();
     }
 
-    game(DefaultPlugins.set(WindowPlugin {
+    let bench = bench::units_wanted();
+    let mut app = game(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
             // The canvas in web/index.html. Without it winit appends a canvas of its own.
             canvas: Some("#game".into()),
             fit_canvas_to_parent: true,
+            present_mode: match bench {
+                Some(_) => PresentMode::AutoNoVsync,
+                None => PresentMode::AutoVsync,
+            },
             ..default()
         }),
         ..default()
-    }))
-    .run()
+    }));
+    if let Some(units) = bench {
+        bench::plugin(&mut app, units);
+    }
+    app.run()
 }
 
 /// The game on top of Bevy's own plugins: `DefaultPlugins` with a window, or without one for
@@ -36,7 +45,7 @@ fn game(engine: PluginGroupBuilder) -> App {
         meta_check: AssetMetaCheck::Never,
         ..default()
     }))
-    .add_plugins((osrssg::sim_plugin, osrssg::view_plugin));
+    .add_plugins((osrssg::sim::sim_plugin, osrssg::view::view_plugin));
 
     #[cfg(target_arch = "wasm32")]
     app.add_systems(Update, mark_first_update.run_if(run_once));

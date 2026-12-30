@@ -55,6 +55,7 @@ use bevy::{
     app::SubApps,
     asset::RenderAssetUsages,
     camera::{primitives::Aabb, visibility::NoFrustumCulling, RenderTarget, ScalingMode},
+    core_pipeline::tonemapping::{DebandDither, Tonemapping},
     gltf::{Gltf, GltfSceneExtras},
     prelude::*,
     render::{
@@ -445,6 +446,9 @@ fn run(args: &Args) -> Result<Vec<PathBuf>, String> {
         world.spawn((
             ViewerCamera,
             Camera3d::default(),
+            // As in the game: the build leaves out the tables the default operator needs.
+            Tonemapping::None,
+            DebandDither::Disabled,
             target.clone(),
             Projection::Orthographic(OrthographicProjection {
                 scaling_mode: ScalingMode::FixedVertical {

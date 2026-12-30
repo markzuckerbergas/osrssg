@@ -6,13 +6,24 @@ rust-version = "1.97.1" # required by Bevy 0.20
 publish = false
 
 [dependencies]
-bevy = "0.20.1"
-rand = "0.10"
+# Only what the game uses: every feature is part of the download on the web. Before adding one,
+# compare the size that web/build.sh prints.
+bevy = { version = "0.20.1", default-features = false, features = [
+  # app and platform
+  "std", "async_executor", "multi_threaded", "reflect_auto_register",
+  "bevy_asset", "bevy_log", "bevy_winit", "bevy_window", "webgl2", "x11",
+  # 3D rendering
+  "bevy_color", "bevy_image", "bevy_mesh", "bevy_camera", "bevy_shader", "bevy_material",
+  "bevy_render", "bevy_core_pipeline", "bevy_light", "bevy_pbr", "png",
+  # glTF with skinned animation
+  "bevy_world_serialization", "bevy_gltf", "bevy_animation", "gltf_animation",
+  # UI with text
+  "bevy_text", "default_font", "bevy_ui", "bevy_ui_render", "bevy_picking", "ui_picking",
+] }
+rand = { version = "0.10", default-features = false, features = ["std", "chacha"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-# rand 0.10 uses getrandom 0.4, which needs this feature to work in the browser
-getrandom = { version = "0.4", features = ["wasm_js"] }
-web-sys = { version = "0.3", features = ["Performance", "Window"] }
+web-sys = { version = "0.3", features = ["Location", "Performance", "Window"] }
 
 [dev-dependencies]
 # Without "debug", error and ambiguity reports print a placeholder instead of system and component names.
