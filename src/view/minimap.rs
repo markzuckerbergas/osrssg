@@ -9,14 +9,16 @@ use bevy::{
 
 use super::{
     camera::{CameraFocus, FORESHORTENING, SCREEN_DOWN, SCREEN_RIGHT},
+    fog::Shown,
     hud::PANEL,
     pointer::{Hovered, HudAction},
     FrameSet,
 };
 use crate::sim::{
-    defs::ResourceKind,
-    grid::{gap, Grid},
+    defs::VisualId,
+    grid::{cells_of, gap, Grid},
     units::{Character, Footprint, Tile},
+    vision::Vision,
     world::{Building, ResourceNode},
 };
 
@@ -114,9 +116,10 @@ fn draw(
     camera: Single<&Camera>,
     map: Single<(&Minimap, &Node)>,
     mut images: ResMut<Assets<Image>>,
-    nodes: Query<(&ResourceNode, &Footprint)>,
+    nodes: Query<(&Shown, &Footprint), With<ResourceNode>>,
     buildings: Query<&Footprint, With<Building>>,
     units: Query<(&Tile, Option<&Character>)>,
+    vision: Res<Vision>,
     mut cells: Local<Vec<[u8; 3]>>,
 ) {
     if time.elapsed_secs() < *next || map.1.display == Display::None {
@@ -127,18 +130,24 @@ fn draw(
 
     cells.clear();
     cells.resize(grid.cells(), [86, 122, 62]);
-    for (node, at) in &nodes {
-        let live = node.remaining > 0;
-        cells[grid.index(at.min)] = match node.kind {
-            _ if !live => [92, 88, 74],
-            ResourceKind::Tree => [38, 84, 40],
-            ResourceKind::CopperRock => [214, 128, 66],
-            ResourceKind::TinRock => [196, 204, 212],
+    for (shown, at) in &nodes {
+        cells[grid.index(at.min)] = match shown.0 {
+            VisualId::Tree => [38, 84, 40],
+            VisualId::RockCopper => [214, 128, 66],
+            VisualId::RockTin => [196, 204, 212],
+            _ => [92, 88, 74], // used up
         };
     }
     for at in &buildings {
-        for c in crate::sim::grid::cells_of(at.min, at.size) {
+        for c in cells_of(at.min, at.size) {
             cells[grid.index(c)] = [128, 74, 48];
+        }
+    }
+    for (c, colour) in cells_of(IVec2::ZERO, size).zip(cells.iter_mut()) {
+        if !vision.is_explored(c) {
+            *colour = [0; 3];
+        } else if !vision.is_visible(c) {
+            *colour = colour.map(|v| v / 2);
         }
     }
 
@@ -168,7 +177,7 @@ fn draw(
         let inside = p.min_element() >= 1 && p.max_element() < PIXELS as i32 - 1;
         inside.then_some((p.x as usize, p.y as usize))
     };
-    for (tile, character) in &units {
+    for (tile, character) in units.iter().filter(|(t, _)| vision.is_visible(t.0)) {
         if let Some((x, y)) = on_picture(to_picture(tile.0.as_vec2() + 0.5, size)) {
             let (colour, r) = match character {
                 Some(c) if c.index == 0 => ([90, 160, 255], 1),

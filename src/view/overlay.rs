@@ -4,6 +4,7 @@
 use bevy::prelude::*;
 
 use super::{
+    fog::Shade,
     hud::text,
     pointer::{Drag, OrderGiven},
     FrameSet,
@@ -183,18 +184,21 @@ fn move_floats(
     }
 }
 
-/// A bar over everyone who is hurt.
+/// A bar over everyone in sight who is hurt.
 fn health_bars(
     mut commands: Commands,
     camera: Single<(&Camera, &GlobalTransform)>,
-    units: Query<(Entity, &Transform, &UnitKind, &Vitals)>,
+    units: Query<(Entity, &Transform, &UnitKind, &Shade, &Vitals)>,
     mut bars: Query<(Entity, &HealthBar, &mut Node, &Children), Without<HealthFill>>,
     mut fills: Query<&mut Node, With<HealthFill>>,
 ) {
-    let hurt = |v: &Vitals| v.hp > 0 && v.hp < v.max_hp;
+    let shows = |s: &Shade, v: &Vitals| *s == Shade::Clear && v.hp > 0 && v.hp < v.max_hp;
     let mut have = Vec::new();
     for (e, bar, mut node, children) in &mut bars {
-        let Some((_, at, kind, vitals)) = units.get(bar.0).ok().filter(|(.., vitals)| hurt(vitals))
+        let Some((_, at, kind, _, vitals)) = units
+            .get(bar.0)
+            .ok()
+            .filter(|(.., shade, vitals)| shows(shade, vitals))
         else {
             commands.entity(e).try_despawn();
             continue;
@@ -216,8 +220,8 @@ fn health_bars(
             }
         }
     }
-    for (e, _, _, vitals) in &units {
-        if hurt(vitals) && !have.contains(&e) {
+    for (e, _, _, shade, vitals) in &units {
+        if shows(shade, vitals) && !have.contains(&e) {
             commands
                 .spawn((
                     HealthBar(e),

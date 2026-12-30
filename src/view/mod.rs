@@ -2,6 +2,7 @@
 //! [`IssueOrder`](crate::sim::orders::IssueOrder) messages; it never changes the game itself.
 
 pub mod camera;
+pub mod fog;
 pub mod ground;
 pub mod hud;
 pub mod minimap;
@@ -27,6 +28,7 @@ pub fn view_plugin(app: &mut App) {
     .add_plugins((
         camera::plugin,
         ground::plugin,
+        fog::plugin,
         visuals::plugin,
         pointer::plugin,
         hud::plugin,

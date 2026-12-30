@@ -3,6 +3,7 @@
 use bevy::prelude::*;
 
 use super::{
+    fog::Shade,
     pointer::{shown_character, Hovered, HudAction, Selected},
     FrameSet,
 };
@@ -547,6 +548,7 @@ fn hint(
     buildings: &Query<&Building>,
     items: &Query<&GroundItem>,
     units: &Query<(&UnitKind, Option<&Character>, &Vitals)>,
+    shades: &Query<&Shade>,
     bag: Option<&Bag>,
 ) -> Option<String> {
     if let Some(action) = hovered.button {
@@ -570,6 +572,9 @@ fn hint(
     let thing = hovered.thing?;
     if let Ok(node) = nodes.get(thing) {
         let def = node.kind.def();
+        if shades.get(thing) == Ok(&Shade::Grey) {
+            return Some(format!("{}: out of sight, shown as last seen", def.name));
+        }
         return Some(if node.remaining == 0 {
             format!("{}: used up, it will grow back", def.name)
         } else {
@@ -607,6 +612,7 @@ fn show_status(
     units: Query<(&UnitKind, Option<&Character>, &Vitals)>,
     crew: Query<(Entity, &Character, Has<Selected>)>,
     bags: Query<&Bag>,
+    shades: Query<&Shade>,
     line: Single<(&mut Text, &mut TextColor), With<StatusLine>>,
 ) {
     let shown = shown_character(crew.iter().map(|(e, c, s)| (e, *c, s)));
@@ -615,7 +621,7 @@ fn show_status(
     let content = if warns {
         notice.text.clone()
     } else {
-        hint(&hovered, &nodes, &buildings, &items, &units, bag).unwrap_or_else(|| {
+        hint(&hovered, &nodes, &buildings, &items, &units, &shades, bag).unwrap_or_else(|| {
             "Right-click: order   1/2/A: select   S: stop   arrows, wheel: camera".into()
         })
     };

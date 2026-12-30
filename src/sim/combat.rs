@@ -15,6 +15,7 @@ use super::{
     orders::UnitOrder,
     skills::{Skill, Skills},
     units::{Mover, Reach, SimOrder, Tile},
+    vision::Vision,
     work::award,
     world::{spawn_ground_item, Roam, SimRng},
     Feedback, Milestones, Refusal, SimTick,
@@ -123,6 +124,7 @@ pub fn fight(
     mut grid: ResMut<Grid>,
     mut rng: ResMut<SimRng>,
     mut units: Query<Fighter>,
+    vision: Res<Vision>,
     mut milestones: ResMut<Milestones>,
     mut feedback: MessageWriter<Feedback>,
     mut commands: Commands,
@@ -189,7 +191,7 @@ pub fn fight(
         let Some(their_cell) = their_cell.filter(|_| !strayed) else {
             // Won, or lost sight of it. A character goes on hunting; an animal calms down.
             let next = (kind == UnitKind::Character && !bag_full)
-                .then(|| nearest_prey(&order, &units, last_cell))
+                .then(|| nearest_prey(&order, &units, &vision, last_cell))
                 .flatten();
             let Ok((_, _, mut current, mut mover, ..)) = units.get_mut(unit) else {
                 continue;
@@ -331,7 +333,12 @@ pub fn fight(
     }
 }
 
-fn nearest_prey(order: &SimOrder, units: &Query<Fighter>, from: IVec2) -> Option<(Entity, IVec2)> {
+fn nearest_prey(
+    order: &SimOrder,
+    units: &Query<Fighter>,
+    vision: &Vision,
+    from: IVec2,
+) -> Option<(Entity, IVec2)> {
     order
         .0
         .iter()
@@ -339,6 +346,7 @@ fn nearest_prey(order: &SimOrder, units: &Query<Fighter>, from: IVec2) -> Option
             let (tile, kind, order, ..) = units.get(e).ok()?;
             let d = (tile.0 - from).abs();
             (*kind != UnitKind::Character
+                && vision.is_visible(tile.0)
                 && !matches!(order, UnitOrder::Downed { .. })
                 && d.max_element() <= HUNT_RADIUS)
                 .then_some((d.length_squared(), e, tile.0))

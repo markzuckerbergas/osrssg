@@ -12,6 +12,7 @@ use osrssg::sim::{
     sim_plugin,
     skills::{Skill, Skills},
     units::{Character, Footprint, Mover, Tile},
+    vision::Vision,
     world::{Building, MapSpec, ResourceNode, Roam},
     Feedback, Milestones, Refusal,
 };
@@ -529,6 +530,58 @@ fn an_order_outside_the_map_ends_at_its_edge() {
     g.until("at the corner", 1500, |g| {
         g.get::<Tile>(a).0 == IVec2::new(0, 47)
     });
+}
+
+#[test]
+fn land_is_black_until_seen_and_grey_when_left() {
+    let mut g = Game::new(7);
+    let a = g.character(0);
+    let far = IVec2::new(4, 40);
+    let house = IVec2::new(24, 24);
+    let look = |g: &mut Game, c| {
+        let vision = g.world().resource::<Vision>();
+        (vision.is_explored(c), vision.is_visible(c))
+    };
+    assert_eq!(look(&mut g, house), (true, true));
+    assert_eq!(look(&mut g, far), (false, false));
+    let home = g.get::<Tile>(a).0;
+    g.order(a, Order::Move { to: far });
+    g.until("there", 1500, |g| g.get::<Tile>(a).0 == far);
+    g.tick();
+    assert_eq!(look(&mut g, far), (true, true));
+    g.order(a, Order::Move { to: home });
+    g.until("back", 1500, |g| g.get::<Tile>(a).0 == home);
+    g.tick();
+    assert_eq!(look(&mut g, far), (true, false));
+    assert_eq!(look(&mut g, house), (true, true), "buildings see too");
+}
+
+#[test]
+fn a_gatherer_does_not_know_about_trees_nobody_has_seen() {
+    let mut g = Game::new(7);
+    let a = g.character(0);
+    g.give(a, ItemId::Pickaxe, 1);
+    let hidden: Vec<Entity> = {
+        let vision = g.world().resource::<Vision>().clone();
+        let world = g.world();
+        let mut q = world.query::<(Entity, &Footprint, &ResourceNode)>();
+        let nodes = q.iter(world);
+        nodes
+            .filter(|(_, at, _)| !vision.has_explored_any(at))
+            .map(|(e, ..)| e)
+            .collect()
+    };
+    assert!(hidden.len() > 10, "most of the map starts unseen");
+    let rock = g.node(ResourceKind::CopperRock, a);
+    g.click(a, rock);
+    for _ in 0..3000 {
+        g.tick();
+        if let UnitOrder::Gather { node, .. } = g.get(a) {
+            let at = g.get::<Footprint>(node);
+            let vision = g.world().resource::<Vision>();
+            assert!(vision.has_explored_any(&at));
+        }
+    }
 }
 
 fn random_order(rng: &mut ChaCha8Rng, g: &mut Game) -> Order {
