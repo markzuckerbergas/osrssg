@@ -194,6 +194,8 @@ pub enum BuildingKind {
 pub struct BuildingDef {
     pub name: &'static str,
     pub size: IVec2,
+    /// How many cells away it sees.
+    pub sight: i32,
     /// What can be made here. Empty for the house, which is the bank.
     pub recipe: Option<RecipeId>,
     pub pick_half: Vec3,
@@ -211,6 +213,7 @@ impl BuildingKind {
             BuildingDef {
                 name,
                 size: IVec2::ONE,
+                sight: 4,
                 recipe: Some(recipe),
                 pick_half: Vec3::new(0.5, half_height, 0.5),
                 visual,
@@ -222,6 +225,7 @@ impl BuildingKind {
                     BuildingDef {
                         name: "House",
                         size: IVec2::new(4, 4),
+                        sight: 8,
                         recipe: None,
                         pick_half: Vec3::new(1.8, 1.4, 1.8),
                         visual: VisualId::House,
@@ -359,6 +363,8 @@ pub struct UnitDef {
     pub loot: &'static [(ItemId, u32)],
     /// How long it lies on the ground at 0 hitpoints.
     pub down_ticks: u64,
+    /// How many cells away it sees for the player. None: it is not the player's.
+    pub sight: Option<i32>,
     /// How far it follows a target from where it lives. Zero: without limit.
     pub leash: i32,
     pub pick_half: Vec3,
@@ -379,6 +385,7 @@ impl UnitKind {
                         regen_ticks: 200,
                         loot: &[],
                         down_ticks: 200,
+                        sight: Some(8),
                         leash: 0,
                         pick_half: Vec3::new(0.42, 0.88, 0.42),
                     }
@@ -396,6 +403,7 @@ impl UnitKind {
                         regen_ticks: 200,
                         loot: &[(ItemId::RawMeat, 2)],
                         down_ticks: 40,
+                        sight: None,
                         leash: 9,
                         pick_half: Vec3::new(0.65, 0.7, 0.65),
                     }

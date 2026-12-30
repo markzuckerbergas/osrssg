@@ -4,6 +4,7 @@ use bevy::{picking::hover::HoverMap, prelude::*, window::PrimaryWindow};
 
 use super::{
     camera::{CameraFocus, FORESHORTENING, SCREEN_DOWN, SCREEN_RIGHT},
+    fog::Shade,
     FrameSet,
 };
 use crate::sim::{
@@ -86,7 +87,13 @@ fn look(
     camera: Single<(&Camera, &GlobalTransform)>,
     hover: Res<HoverMap>,
     nodes: Query<Option<&HudAction>, With<Node>>,
-    things: Query<(Entity, &GlobalTransform, &PickBox, Option<&Activity>)>,
+    things: Query<(
+        Entity,
+        &GlobalTransform,
+        &PickBox,
+        &Shade,
+        Option<&Activity>,
+    )>,
     mut hovered: ResMut<Hovered>,
 ) {
     let mut next = Hovered::default();
@@ -104,8 +111,10 @@ fn look(
     if let Some(ray) = ray {
         next.thing = things
             .iter()
-            .filter(|(.., activity)| *activity != Some(&Activity::Down))
-            .filter_map(|(e, at, volume, _)| {
+            .filter(|(.., shade, activity)| {
+                *shade != &Shade::Hidden && *activity != Some(&Activity::Down)
+            })
+            .filter_map(|(e, at, volume, ..)| {
                 Some((hit_distance(ray, at.translation(), volume.0)?, e))
             })
             .min_by(|(a, _), (b, _)| a.total_cmp(b))

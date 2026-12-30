@@ -1,4 +1,4 @@
-//! Light and the ground: one mesh for the whole map, coloured per cell.
+//! Light and the ground: one mesh for the whole map, coloured per cell and darkened by the fog.
 
 use bevy::{
     asset::RenderAssetUsages,
@@ -6,13 +6,14 @@ use bevy::{
     prelude::*,
 };
 
+use super::fog::{light_image, GroundLight};
 use crate::sim::{
     grid::{cells_of, Grid},
     world::yard,
 };
 
 pub fn plugin(app: &mut App) {
-    app.insert_resource(ClearColor(Color::srgb(0.16, 0.24, 0.17)))
+    app.insert_resource(ClearColor(Color::BLACK))
         .insert_resource(GlobalAmbientLight {
             brightness: 400.0,
             ..default()
@@ -32,6 +33,7 @@ fn setup(
     grid: Res<Grid>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
 ) {
     let grass = Vec3::new(0.36, 0.53, 0.26);
     let earth = Vec3::new(0.52, 0.45, 0.30);
@@ -39,6 +41,7 @@ fn setup(
     let trodden: std::collections::HashSet<IVec2> = yard(&grid).collect();
 
     let (mut positions, mut colours, mut indices) = (Vec::new(), Vec::new(), Vec::new());
+    let mut uvs = Vec::new();
     for c in cells_of(IVec2::ZERO, grid.size()) {
         // Bare earth around the house, thinning out with distance.
         let distance = (c.as_vec2() + 0.5 - middle).length();
@@ -52,6 +55,7 @@ fn setup(
         for corner in [IVec2::ZERO, IVec2::Y, IVec2::ONE, IVec2::X] {
             let p = (c + corner).as_vec2();
             positions.push([p.x, 0.0, p.y]);
+            uvs.push((p / grid.size().as_vec2()).to_array());
             colours.push(colour);
         }
         indices.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
@@ -63,16 +67,18 @@ fn setup(
     )
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
     .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colours)
     .with_inserted_indices(Indices::U32(indices));
-    commands.spawn((
-        Mesh3d(meshes.add(mesh)),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            perceptual_roughness: 1.0,
-            reflectance: 0.0,
-            ..default()
-        })),
-    ));
+    let light = images.add(light_image(grid.size()));
+    let material = materials.add(StandardMaterial {
+        base_color_texture: Some(light.clone()),
+        perceptual_roughness: 1.0,
+        reflectance: 0.0,
+        ..default()
+    });
+    commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(material.clone())));
+    commands.insert_resource(GroundLight::new(light, material, grid.size()));
     commands.spawn((
         DirectionalLight {
             color: Color::srgb(1.0, 0.96, 0.88),

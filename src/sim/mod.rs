@@ -10,6 +10,7 @@ pub mod nav;
 pub mod orders;
 pub mod skills;
 pub mod units;
+pub mod vision;
 pub mod work;
 pub mod world;
 
@@ -120,7 +121,8 @@ pub fn sim_plugin(app: &mut App) {
             )
                 .chain(),
         )
-        .add_systems(Startup, world::setup)
+        .add_systems(Startup, (world::setup, vision::setup).chain())
+        .add_systems(PostStartup, vision::look_around)
         .add_systems(
             FixedUpdate,
             (
@@ -132,7 +134,7 @@ pub fn sim_plugin(app: &mut App) {
                 )
                     .chain()
                     .in_set(SimSet::Orders),
-                (units::plan_paths, units::step_units)
+                (units::plan_paths, units::step_units, vision::look_around)
                     .chain()
                     .in_set(SimSet::Move),
                 (

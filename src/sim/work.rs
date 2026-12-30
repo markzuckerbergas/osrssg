@@ -10,11 +10,12 @@ use super::{
     orders::{CraftPhase, GatherPhase, UnitOrder},
     skills::{Skill, Skills},
     units::{Footprint, Mover, Reach, SimOrder, Tile},
+    vision::Vision,
     world::{House, ResourceNode, SimRng},
     Feedback, Milestones, Refusal, SimTick,
 };
 
-/// How far a gatherer looks for the next tree or rock of the same kind.
+/// How far a gatherer looks for the next tree or rock of the same kind, in explored land.
 const RETARGET_RADIUS: i32 = 12;
 /// How often one that waits for regrowth looks around.
 const WAIT_TICKS: u64 = 20;
@@ -35,6 +36,7 @@ pub fn award(
 fn nearest_node(
     nodes: &Query<(&mut ResourceNode, &Footprint)>,
     ids: &Query<Entity, With<ResourceNode>>,
+    vision: &Vision,
     kind: ResourceKind,
     from: IVec2,
     except: Option<Entity>,
@@ -44,7 +46,10 @@ fn nearest_node(
         .filter_map(|e| {
             let (node, at) = nodes.get(e).ok()?;
             let d = gap(from, at.min, at.size);
-            (node.kind == kind && node.remaining > 0 && d.max_element() <= RETARGET_RADIUS)
+            (node.kind == kind
+                && node.remaining > 0
+                && vision.has_explored_any(at)
+                && d.max_element() <= RETARGET_RADIUS)
                 .then_some((d.length_squared(), at.min.y, at.min.x, e))
         })
         .min_by_key(|(d, y, x, _)| (*d, *y, *x))
@@ -58,6 +63,7 @@ pub fn gather(
     mut units: Query<(&Tile, &mut UnitOrder, &mut Mover, &mut Bag, &mut Skills)>,
     mut nodes: Query<(&mut ResourceNode, &Footprint)>,
     ids: Query<Entity, With<ResourceNode>>,
+    vision: Res<Vision>,
     house: Single<&Footprint, With<House>>,
     mut bank: ResMut<Bank>,
     mut milestones: ResMut<Milestones>,
@@ -109,7 +115,7 @@ pub fn gather(
             _ if bag.free() == 0 => GatherPhase::Bank,
             GatherPhase::Node => {
                 if !live && tick.0.is_multiple_of(WAIT_TICKS) {
-                    if let Some(other) = nearest_node(&nodes, &ids, kind, at.min, None) {
+                    if let Some(other) = nearest_node(&nodes, &ids, &vision, kind, at.min, None) {
                         target = other;
                     }
                 }
@@ -121,20 +127,22 @@ pub fn gather(
                         }
                         // Beside a stump: wait here for it to grow back.
                         Reach::Here | Reach::Walking => continue,
-                        Reach::Failed => match nearest_node(&nodes, &ids, kind, tile.0, Some(id)) {
-                            Some(other) => {
-                                target = other;
-                                GatherPhase::Node
+                        Reach::Failed => {
+                            match nearest_node(&nodes, &ids, &vision, kind, tile.0, Some(id)) {
+                                Some(other) => {
+                                    target = other;
+                                    GatherPhase::Node
+                                }
+                                None => stop!(Refusal::NoWay),
                             }
-                            None => stop!(Refusal::NoWay),
-                        },
+                        }
                     }
                 } else {
                     GatherPhase::Node
                 }
             }
             GatherPhase::Swing { .. } if !live => {
-                target = nearest_node(&nodes, &ids, kind, at.min, None).unwrap_or(id);
+                target = nearest_node(&nodes, &ids, &vision, kind, at.min, None).unwrap_or(id);
                 GatherPhase::Node
             }
             GatherPhase::Swing { ticks } if ticks + 1 < def.swing_ticks => {

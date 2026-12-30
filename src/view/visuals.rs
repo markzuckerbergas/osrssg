@@ -5,7 +5,11 @@ use std::{collections::HashMap, time::Duration};
 
 use bevy::{gltf::Gltf, prelude::*, world_serialization::WorldInstanceReady};
 
-use super::{pointer::Selected, FrameSet};
+use super::{
+    fog::{dim_things, shade_things, Shown},
+    pointer::Selected,
+    FrameSet,
+};
 use crate::sim::{
     defs::{ItemId, ResourceKind, VisualId},
     units::{Activity, Character, Held, Mover, PickBox},
@@ -117,7 +121,9 @@ pub fn plugin(app: &mut App) {
     app.add_systems(Startup, load).add_systems(
         Update,
         (
+            shade_things,
             dress,
+            dim_things::<ModelReady>,
             attach_rigs,
             place_units,
             animate,
@@ -147,18 +153,18 @@ fn load(mut commands: Commands, assets: Res<AssetServer>) {
     commands.insert_resource(Library(library));
 }
 
-/// Gives each thing the model for its `VisualId`. Until the file has arrived, or if it is
+/// Gives each thing the model for what was last seen of it. Until the file has arrived, or if it is
 /// missing, a plain box of the right size stands in.
 fn dress(
     mut commands: Commands,
     assets: Res<AssetServer>,
     library: Res<Library>,
-    things: Query<(Entity, &VisualId, &PickBox, Option<&ModelChild>), Changed<VisualId>>,
+    things: Query<(Entity, &Shown, &PickBox, Option<&ModelChild>), Changed<Shown>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut stand_in: Local<Option<(Handle<Mesh>, Handle<StandardMaterial>)>>,
 ) {
-    for (thing, visual, volume, old) in &things {
+    for (thing, Shown(visual), volume, old) in &things {
         if let Some(old) = old {
             commands.entity(old.0).try_despawn();
         }
