@@ -15,6 +15,7 @@ You control two characters, Emilio and José. Each has its own bag, health and s
 - **Menu**: the game opens with a title menu. *How to play* shows seven short lessons, acted out by the game's own models. `Esc` pauses.
 - **Saving**: the game saves itself every five seconds and when the menu opens: in the browser's local storage, or natively in `save.json` in the folder it was started from. *Continue* goes on from there. Orders are not saved, so everybody wakes up idle.
 - **Voices**: Emilio and José answer when they are chosen or get an order. The sound can be switched off in the menu.
+- **Sounds**: tools, fights, animals, the furnace and the fire, birds and wind. What happens far from the middle of the screen is quieter. They are real recordings in the public domain, listed in `assets/sounds/SOURCES.md`.
 - **Exploring**: the map starts black. Characters and buildings see a few tiles around them, and what they have seen stays on the map. Where nobody looks at the moment it is grey: trees and rocks show as they were last seen, and animals are hidden.
 - **Helpers**: a full gatherer walks to the bank and returns by itself, moves on when a tree or rock is used up, a station fetches its materials from the bank, and a badly hurt character eats a meal from the bag.
 
@@ -95,6 +96,7 @@ src/
     ├── lessons.rs # "How to play": scenes as data, and their stage
     ├── storage.rs # local storage or file
     ├── voices.rs  # who says what, and when
+    ├── sounds.rs  # every other sound, and how loud it is
     ├── fog.rs      # black, grey and clear
     └── camera.rs, ground.rs
 tests/game.rs       # the whole loop played headless, and random orders
@@ -115,6 +117,7 @@ web/                # loader page, build script, local server, headless-Chrome c
 - **An item**: a line in `ItemId` and its entry in `defs.rs`, a model, an icon, and both files in `web/assets.txt`.
 - **A recipe or a station**: `RecipeId` and `BuildingKind` in `defs.rs`, a place in `BUILDINGS` in `world.rs`.
 - **Voices**: one recording per character, cut by `tools/voices.py`; see `tools/README.md`.
+- **A sound**: its recordings in `tools/sounds.py`, an `Effect` in `sounds.rs` and what sets it off there.
 - **A lesson**: an entry in `lesson()` in `lessons.rs`: who is on the stage and what happens when.
 - **Balance**: only `defs.rs`, and the formulas at the top of `combat.rs` and `skills.rs`.
 
@@ -208,6 +211,7 @@ Sizes in bytes, frame times in headless Chrome on an Apple M4 Pro (median / 95th
 | Iron, coal and wolves | 21,002,281 | 6,550,174 | 2.1 / 2.7 ms | 5.6 / 6.2 ms |
 | Menu, lessons and saving | 21,257,894 | 6,644,148 | 2.1 / 2.6 ms | 5.7 / 6.2 ms |
 | Voices | 21,681,730 | 6,766,912 | not measured | not measured |
+| Sounds (another 1.1 MB of clips; the benchmark itself is silent) | 21,732,969 | 6,786,294 | 2.2 / 2.8 ms | 5.6 / 6.0 ms |
 
 ### Deployment
 

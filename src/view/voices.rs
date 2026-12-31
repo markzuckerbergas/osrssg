@@ -16,6 +16,8 @@ use crate::sim::{
 
 /// The voice of each character, by index. Emilio borrows José's until there is a recording.
 const VOICES: [&str; 2] = ["jose", "jose"];
+/// Leaves room for what else is heard at the same time.
+const VOLUME: f32 = 0.85;
 /// An order is acknowledged this much later, so that a refusal can take its place.
 const THINKING: f32 = 0.12;
 
@@ -185,6 +187,7 @@ fn speak(
     }
     let settings = PlaybackSettings {
         mode: PlaybackMode::Despawn,
+        volume: bevy::audio::Volume::Linear(VOLUME),
         ..default()
     };
     debug!("voice {who}: {line:?}");

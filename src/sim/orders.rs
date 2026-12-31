@@ -361,16 +361,23 @@ pub fn run_errands(
                 Reach::Failed => Some(Refusal::NoWay),
                 Reach::Here => match job {
                     BankJob::StoreAll => {
-                        bank.store_all(&mut bag);
+                        if bank.store_all(&mut bag) > 0 {
+                            feedback.write(Feedback::Banked { unit });
+                        }
                         None
                     }
                     BankJob::Store(item) => {
-                        bank.store(&mut bag, item, u32::MAX);
+                        if bank.store(&mut bag, item, u32::MAX) > 0 {
+                            feedback.write(Feedback::Banked { unit });
+                        }
                         None
                     }
                     BankJob::Take(..) if bag.free() == 0 => Some(Refusal::BagFull),
                     BankJob::Take(item, n) => {
                         let taken = bank.take(&mut bag, item, n);
+                        if taken > 0 {
+                            feedback.write(Feedback::Banked { unit });
+                        }
                         (taken == 0).then_some(Refusal::NotInBank)
                     }
                 },
@@ -381,6 +388,9 @@ pub fn run_errands(
                         Reach::Walking => continue,
                         Reach::Failed => Some(Refusal::NoWay),
                         Reach::Here => {
+                            if bag.free() > 0 {
+                                feedback.write(Feedback::PickedUp { unit });
+                            }
                             while pile.count > 0 && bag.add(pile.item) {
                                 pile.count -= 1;
                                 milestones.note(pile.item);

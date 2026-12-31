@@ -92,6 +92,18 @@ pub enum Feedback {
         unit: Entity,
         item: ItemId,
     },
+    /// Something from the ground is in the bag.
+    PickedUp {
+        unit: Entity,
+    },
+    /// Something went into or out of the bank.
+    Banked {
+        unit: Entity,
+    },
+    /// Nothing is left of this tree or rock until it grows back.
+    UsedUp {
+        node: Entity,
+    },
     LevelUp {
         unit: Entity,
         skill: Skill,
