@@ -1,6 +1,6 @@
 // The sound mixer: open the page with ?mix at the end of the address. See src/view/mixer.rs.
 const LABELS = {
-  voices: 'Voices', master: 'All sounds (not voices)',
+  voices: 'Voices', music: 'Music', master: 'All other sounds',
   chop: 'Axe on tree', pick: 'Pickaxe on rock', anvil: 'Hammer on anvil', punch: 'Punch', slash: 'Sword hit',
   miss: 'Miss', fall: 'Animal falls', timber: 'Tree falls', item: 'Item into the bag', bite: 'Eating', bank: 'Bank chest',
   growl: 'Wolf growl', moo: 'Cow', step: 'Footstep', level: 'Level up', down: 'Knocked out', ignite: 'Furnace lights',
@@ -150,10 +150,10 @@ const waiting = setInterval(() => {
     list.append(el('h2', { textContent: title }));
     for (const [name, , endless] of those) add(name, endless);
   };
-  const whole = ['voices', 'master'];
+  const whole = ['voices', 'music', 'master'];
   group('Overall', sounds.filter((s) => whole.includes(s[0])));
   group('Once', sounds.filter((s) => !whole.includes(s[0]) && !s[2]));
-  group('Background', sounds.filter((s) => s[2]));
+  group('Background', sounds.filter((s) => !whole.includes(s[0]) && s[2]));
   update();
 }, 100);
 
