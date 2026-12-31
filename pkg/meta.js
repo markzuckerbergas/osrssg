@@ -1,1 +1,1 @@
-export const WASM_BYTES = 21768705;
+export const WASM_BYTES = 21791017;
