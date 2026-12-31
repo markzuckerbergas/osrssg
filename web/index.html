@@ -87,6 +87,8 @@
     if (!document.createElement('canvas').getContext('webgl2')) throw new Error('this browser has no WebGL2');
     // Written by web/build.sh. Without it the game still starts, only the bar stays empty.
     const wasmBytes = await import('./pkg/meta.js').then((m) => m.WASM_BYTES, () => 0);
+    // A panel for trying out volumes; it has to be there before the game makes its AudioContext.
+    if (new URLSearchParams(location.search).has('mix')) await import('./mixer.js');
     const { default: init } = await import('./pkg/game.js');
     mark('boot:glue-loaded');
     // First frame: the Rust side marks 'game:first-update'; two animation frames later

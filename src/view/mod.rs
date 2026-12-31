@@ -8,6 +8,7 @@ pub mod hud;
 pub mod lessons;
 pub mod menu;
 pub mod minimap;
+pub mod mixer;
 pub mod overlay;
 pub mod pointer;
 pub mod sounds;
@@ -41,6 +42,7 @@ pub fn view_plugin(app: &mut App) {
         minimap::plugin,
         lessons::plugin,
         menu::plugin,
+        mixer::plugin,
         voices::plugin,
         sounds::plugin,
     ));

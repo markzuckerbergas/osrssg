@@ -12,6 +12,7 @@ use bevy::{
 use super::{
     camera::CameraFocus,
     menu,
+    mixer::{Mixer, Preview},
     pointer::{Hovered, HudAction},
     visuals::Beat,
     voices::Sound,
@@ -186,19 +187,24 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                (
-                    beats,
-                    events,
-                    cows.run_if(|paused: Res<Paused>| !paused.0),
-                    background,
-                )
-                    .run_if(menu::started),
+                (beats, events, cows.run_if(|paused: Res<Paused>| !paused.0)).run_if(menu::started),
+                background,
                 clicks,
+                preview,
                 play,
             )
                 .chain()
                 .in_set(FrameSet::Present),
         );
+}
+
+/// Name, volume, and whether it goes on without an end.
+pub fn volumes() -> impl Iterator<Item = (&'static str, f32, bool)> {
+    let effects = Effect::ALL.map(|e| (e.def().0, e.def().1, false));
+    let backgrounds = Background::ALL.map(|b| (b.def().0, b.def().1, true));
+    std::iter::once(("master", MASTER, false))
+        .chain(effects)
+        .chain(backgrounds)
 }
 
 fn clips_of(effect: Effect) -> Vec<&'static str> {
@@ -382,11 +388,23 @@ fn clicks(
     }
 }
 
+fn preview(time: Res<Time<Real>>, mut wanted: MessageReader<Preview>, mut sounds: ResMut<Sounds>) {
+    for Preview(name) in wanted.read() {
+        if let Some(effect) = Effect::ALL.into_iter().find(|e| e.def().0 == name) {
+            if let Some(clips) = sounds.clips.get_mut(&effect) {
+                clips.last = f32::MIN;
+            }
+            sounds.play(effect, time.elapsed_secs(), 1.0);
+        }
+    }
+}
+
 /// Starts what is due.
 fn play(
     mut commands: Commands,
     time: Res<Time<Real>>,
     sound: Res<Sound>,
+    mut mixer: ResMut<Mixer>,
     mut sounds: ResMut<Sounds>,
     playing: Query<Entity, With<Effect>>,
 ) {
@@ -411,7 +429,7 @@ fn play(
             true => 1.0 + PITCH * (2.0 * sounds.roll() - 1.0),
             false => 1.0,
         };
-        let (_, own, gap) = effect.def();
+        let (name, own, gap) = effect.def();
         let Some(clips) = sounds.clips.get_mut(&effect) else {
             continue;
         };
@@ -424,10 +442,12 @@ fn play(
         clips.next = (clips.next + 1) % clips.variations.len();
         clips.last = now;
         room -= 1;
+        mixer.note(name);
+        let own = mixer.volume(name, own) * mixer.volume("master", MASTER);
         debug!("sound: {effect:?} at {volume:.2}");
         let settings = PlaybackSettings {
             mode: PlaybackMode::Despawn,
-            volume: Volume::Linear(MASTER * own * volume),
+            volume: Volume::Linear(own * volume),
             speed: pitch,
             ..default()
         };
@@ -440,6 +460,8 @@ fn background(
     time: Res<Time<Real>>,
     sound: Res<Sound>,
     paused: Res<Paused>,
+    session: Res<menu::Session>,
+    mixer: Res<Mixer>,
     focus: Res<CameraFocus>,
     vision: Res<Vision>,
     crew: Query<(&UnitOrder, &GlobalTransform), With<Character>>,
@@ -455,7 +477,7 @@ fn background(
             .map(|(_, at)| loudness(&focus, ground(at)))
             .fold(0.0, f32::max)
     };
-    let silent = paused.0 || !sound.0;
+    let silent = paused.0 || !menu::started(session) || !sound.0;
     let smelting = !silent && working(BuildingKind::Furnace) > 0.0;
     if smelting && !std::mem::replace(&mut *burning, smelting) {
         let volume = working(BuildingKind::Furnace);
@@ -464,7 +486,9 @@ fn background(
     *burning = smelting;
 
     let goal = |b: Background| {
+        let (name, own) = b.def();
         let volume = match b {
+            _ if sound.0 && mixer.holds(name) => 1.0,
             _ if silent => 0.0,
             Background::Fire => fires
                 .iter()
@@ -477,7 +501,7 @@ fn background(
             Background::Furnace => working(BuildingKind::Furnace),
             Background::Birds | Background::Wind => 1.0,
         };
-        MASTER * volume * b.def().1
+        volume * mixer.volume(name, own) * mixer.volume("master", MASTER)
     };
     let mut there = [false; Background::ALL.len()];
     for (e, b, sink) in &mut playing {
@@ -486,7 +510,7 @@ fn background(
             continue;
         };
         let (goal, now) = (goal(*b), sink.volume().to_linear());
-        let step = b.def().1 * time.delta_secs() / FADE;
+        let step = b.def().1.max(goal) * time.delta_secs() / FADE;
         let next = now + (goal - now).clamp(-step, step);
         if goal == 0.0 && (next <= 0.0 || !sound.0) {
             commands.entity(e).despawn();

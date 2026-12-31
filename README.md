@@ -95,6 +95,7 @@ src/
     ├── menu.rs    # title and pause menu; starting, loading, autosave
     ├── lessons.rs # "How to play": scenes as data, and their stage
     ├── storage.rs # local storage or file
+    ├── mixer.rs   # ?mix: sliders for the volumes
     ├── voices.rs  # who says what, and when
     ├── sounds.rs  # every other sound, and how loud it is
     ├── fog.rs      # black, grey and clear
@@ -118,6 +119,7 @@ web/                # loader page, build script, local server, headless-Chrome c
 - **A recipe or a station**: `RecipeId` and `BuildingKind` in `defs.rs`, a place in `BUILDINGS` in `world.rs`.
 - **Voices**: one recording per character, cut by `tools/voices.py`; see `tools/README.md`.
 - **A sound**: its recordings in `tools/sounds.py`, an `Effect` in `sounds.rs` and what sets it off there.
+- **Volumes**: put `?mix` at the end of the page's address to try them out while playing. What you like goes into `def()` in `sounds.rs`, `MASTER` there and `VOLUME` in `voices.rs`.
 - **A lesson**: an entry in `lesson()` in `lessons.rs`: who is on the stage and what happens when.
 - **Balance**: only `defs.rs`, and the formulas at the top of `combat.rs` and `skills.rs`.
 
@@ -211,7 +213,7 @@ Sizes in bytes, frame times in headless Chrome on an Apple M4 Pro (median / 95th
 | Iron, coal and wolves | 21,002,281 | 6,550,174 | 2.1 / 2.7 ms | 5.6 / 6.2 ms |
 | Menu, lessons and saving | 21,257,894 | 6,644,148 | 2.1 / 2.6 ms | 5.7 / 6.2 ms |
 | Voices | 21,681,730 | 6,766,912 | not measured | not measured |
-| Sounds (another 1.1 MB of clips; the benchmark itself is silent) | 21,732,969 | 6,786,294 | 2.2 / 2.8 ms | 5.6 / 6.0 ms |
+| Sounds (another 1.1 MB of clips; the benchmark itself is silent) | 21,757,485 | 6,795,950 | 2.2 / 2.8 ms | 5.6 / 6.0 ms |
 
 ### Deployment
 
