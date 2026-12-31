@@ -13,6 +13,7 @@ use super::{
     nav::assign_destinations,
     orders::{IssueOrder, UnitOrder},
     skills::{Skill, Skills},
+    terrain::Terrain,
     units::{Character, Footprint, SimOrder, Tile},
     vision::{self, Vision},
     world::{self, Herd, Herds, MapSpec, ResourceNode, Roam, SimRng},
@@ -34,6 +35,9 @@ pub struct SaveGame {
     bank: Vec<(ItemId, u32)>,
     /// Lengths of alternating runs of unexplored and explored cells.
     explored: Vec<u32>,
+    /// Runs of equal ground heights. Games from before there were hills have none and are flat.
+    #[serde(default)]
+    heights: Vec<(u8, u32)>,
     herds: Vec<HerdSave>,
     nodes: Vec<NodeSave>,
     ground: Vec<(ItemId, u32, [i32; 2])>,
@@ -46,8 +50,6 @@ struct HerdSave {
     kind: UnitKind,
     min: [i32; 2],
     size: [i32; 2],
-    count: u32,
-    every: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -55,7 +57,9 @@ struct NodeSave {
     kind: ResourceKind,
     at: [i32; 2],
     remaining: u32,
-    regrow_at: u64,
+    /// Under its old name: things once grew back.
+    #[serde(rename = "regrow_at")]
+    gone_at: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -87,6 +91,10 @@ pub fn parse(text: &str) -> Result<SaveGame, String> {
     )?;
     let cells: u64 = save.explored.iter().map(|n| u64::from(*n)).sum();
     check(cells == (size.x * size.y) as u64, "explored land")?;
+    check(
+        save.heights.is_empty() || Terrain::from_runs(size, &save.heights).is_some(),
+        "hills",
+    )?;
     let indices: Vec<u8> = save.crew.iter().map(|c| c.index).collect();
     let everybody: Vec<u8> = (0..CHARACTER_NAMES.len() as u8).collect();
     check(indices == everybody, "characters")?;
@@ -99,7 +107,7 @@ pub fn parse(text: &str) -> Result<SaveGame, String> {
     check(
         save.herds.iter().all(|h| {
             let last = [h.min[0] + h.size[0] - 1, h.min[1] + h.size[1] - 1];
-            h.size[0] > 0 && h.size[1] > 0 && h.every > 0 && inside(h.min) && inside(last)
+            h.size[0] > 0 && h.size[1] > 0 && inside(h.min) && inside(last)
         }),
         "a herd",
     )?;
@@ -123,7 +131,7 @@ pub fn write(world: &mut World) -> String {
             kind: n.kind,
             at: at.min.into(),
             remaining: n.remaining,
-            regrow_at: n.regrow_at,
+            gone_at: n.gone_at,
         })
         .collect();
     nodes.sort_by_key(|n| n.at);
@@ -178,6 +186,7 @@ pub fn write(world: &mut World) -> String {
             .filter(|(_, n)| *n > 0)
             .collect(),
         explored: world.resource::<Vision>().explored_runs(),
+        heights: world.resource::<Terrain>().runs(),
         herds: herds
             .0
             .iter()
@@ -185,8 +194,6 @@ pub fn write(world: &mut World) -> String {
                 kind: h.kind,
                 min: h.min.into(),
                 size: h.size.into(),
-                count: h.count,
-                every: h.every,
             })
             .collect(),
         nodes,
@@ -233,6 +240,8 @@ fn restore(In(save): In<SaveGame>, mut commands: Commands, mut spec: ResMut<MapS
     spec.size = size;
     spec.seed = save.seed;
     let mut grid = Grid::new(size);
+    let terrain = Terrain::from_runs(size, &save.heights);
+    commands.insert_resource(terrain.unwrap_or_else(|| Terrain::flat(size)));
     world::spawn_buildings(&mut commands, &mut grid);
     for n in &save.nodes {
         let at = IVec2::from(n.at);
@@ -240,7 +249,7 @@ fn restore(In(save): In<SaveGame>, mut commands: Commands, mut spec: ResMut<MapS
             let node = ResourceNode {
                 kind: n.kind,
                 remaining: n.remaining.min(n.kind.def().amount),
-                regrow_at: n.regrow_at,
+                gone_at: n.gone_at,
             };
             world::spawn_node(&mut commands, &mut grid, node, at);
         }
@@ -294,8 +303,6 @@ fn restore(In(save): In<SaveGame>, mut commands: Commands, mut spec: ResMut<MapS
             kind: h.kind,
             min: h.min.into(),
             size: h.size.into(),
-            count: h.count,
-            every: h.every,
         })
         .collect();
     for a in &save.animals {

@@ -8,7 +8,7 @@ use bevy::{
 };
 
 use super::{
-    camera::{CameraFocus, MainCamera, FORESHORTENING, SCREEN_DOWN, SCREEN_RIGHT},
+    camera::{behind, CameraFocus, MainCamera, FORESHORTENING, SCREEN_DOWN, SCREEN_RIGHT},
     fog::Shown,
     hud::{HudRoot, PANEL},
     menu::in_game,
@@ -18,6 +18,7 @@ use super::{
 use crate::sim::{
     defs::{UnitKind, VisualId},
     grid::{cells_of, gap, Grid},
+    terrain::Terrain,
     units::{Character, Footprint, Tile},
     vision::Vision,
     world::{Building, ResourceNode},
@@ -105,6 +106,7 @@ fn click(
     buttons: Res<ButtonInput<MouseButton>>,
     hovered: Res<Hovered>,
     grid: Res<Grid>,
+    terrain: Res<Terrain>,
     mut focus: ResMut<CameraFocus>,
 ) {
     if hovered.button != Some(HudAction::Minimap) || !buttons.pressed(MouseButton::Left) {
@@ -112,7 +114,8 @@ fn click(
     }
     if let Some(cursor) = window.cursor_position() {
         let corner = Vec2::new(MARGIN, window.height() - MARGIN - SIDE);
-        focus.at = to_ground((cursor - corner) / SIDE, grid.size());
+        let at = to_ground((cursor - corner) / SIDE, grid.size());
+        focus.at = behind(Vec3::new(at.x, terrain.height(at), at.y));
     }
 }
 
@@ -120,6 +123,7 @@ fn draw(
     time: Res<Time>,
     mut next: Local<f32>,
     grid: Res<Grid>,
+    terrain: Res<Terrain>,
     focus: Res<CameraFocus>,
     camera: Single<&Camera, With<MainCamera>>,
     map: Single<(&Minimap, &Node)>,
@@ -137,7 +141,11 @@ fn draw(
     let size = grid.size();
 
     cells.clear();
-    cells.resize(grid.cells(), [86, 122, 62]);
+    // Hills are a little lighter than the plain.
+    cells.extend(cells_of(IVec2::ZERO, size).map(|c| {
+        let up = 1.0 + 0.16 * terrain.corner(c);
+        [86.0, 122.0, 62.0].map(|v: f32| (v * up) as u8)
+    }));
     for (shown, at) in &nodes {
         cells[grid.index(at.min)] = match shown.0 {
             VisualId::Tree => [38, 84, 40],

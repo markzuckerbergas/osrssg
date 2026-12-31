@@ -30,6 +30,24 @@ Record one take per character, with about two seconds of silence between the lin
 | `fight`: sent to fight | "Let's go!" | "It's mine!" |
 | `refuse`: cannot do it | "I can't do that." | "Not like this." |
 
+The second take has a line for each kind of job and event. Cut it with `python3 tools/voices.py recordings/jose_jobs.m4a jose --lines jobs`. Until it exists the game says the more general line, and nothing for the last two.
+
+| When | Variation 1 | Variation 2 |
+|---|---|---|
+| `chop`: sent to a tree | "Timber!" | "I'll fetch some wood." |
+| `mine`: sent to a rock | "Off to the rocks." | "Let's dig." |
+| `smelt`: sent to the furnace | "Heating it up." | "Time to melt some ore." |
+| `forge`: sent to the anvil | "I'll hammer it out." | "To the anvil." |
+| `cook`: sent to the fire | "I'll cook something." | "Smells good already." |
+| `hunt`: sent after a cow | "Dinner time." | "Come here, cow." |
+| `bank`: sent to the house | "Storing it." | "Back to the house." |
+| `pickup`: sent to an item | "I'll take that." | "Got it." |
+| `needtool`: the tool is missing | "I need a tool for that." | "Not with bare hands." |
+| `bagfull`: no room | "My bag is full." | "I can't carry more." |
+| `nothingleft`: the wood or site is used up | "There's nothing left here." | "All gone." |
+| `attacked`: a wolf attacks | "Wolf!" | "I'm under attack!" |
+| `levelup`: a skill went up | "I'm getting better at this." | "Now I've got it." |
+
 `VOICES` in `src/view/voices.rs` says which voice each character has. Further variations (`select_3.ogg`) are used as soon as they are listed in `web/assets.txt`, which the script does.
 
 ## Sound effects

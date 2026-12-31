@@ -3,7 +3,7 @@
 use bevy::{picking::hover::HoverMap, prelude::*, window::PrimaryWindow};
 
 use super::{
-    camera::{CameraFocus, MainCamera, FORESHORTENING, SCREEN_DOWN, SCREEN_RIGHT},
+    camera::{behind, CameraFocus, MainCamera, FORESHORTENING, SCREEN_DOWN, SCREEN_RIGHT},
     fog::Shade,
     menu::{in_game, MenuAction, Session},
     voices::Chosen,
@@ -14,6 +14,7 @@ use crate::sim::{
     grid::world_to_cell,
     items::Bag,
     orders::{IssueOrder, Order},
+    terrain::Terrain,
     units::{Activity, Character, PickBox},
     world::Building,
 };
@@ -107,6 +108,7 @@ fn look(
     window: Single<&Window, With<PrimaryWindow>>,
     camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
     hover: Res<HoverMap>,
+    terrain: Res<Terrain>,
     nodes: Query<Option<&HudAction>, With<Node>>,
     things: Query<(
         Entity,
@@ -140,9 +142,7 @@ fn look(
             })
             .min_by(|(a, _), (b, _)| a.total_cmp(b))
             .map(|(_, e)| e);
-        let t = -ray.origin.y / ray.direction.y;
-        let ground = ray.origin + ray.direction * t;
-        next.ground = Some(ground.xz());
+        next.ground = Some(terrain.hit(ray));
     }
     hovered.set_if_neq(next);
 }
@@ -168,7 +168,7 @@ fn press_keys(
     }
     if keys.just_pressed(KeyCode::Space) {
         if let Some((_, _, at, _)) = crew.iter().find(|(.., selected)| *selected) {
-            focus.at = at.translation.xz();
+            focus.at = behind(at.translation);
         }
     }
     if keys.just_pressed(KeyCode::KeyS) {
@@ -211,7 +211,7 @@ fn select_or_centre(
         if character.index != index {
             commands.entity(e).remove::<Selected>();
         } else if selected && only {
-            focus.at = at.translation.xz();
+            focus.at = behind(at.translation);
         } else {
             commands.entity(e).insert(Selected);
         }

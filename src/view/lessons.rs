@@ -421,7 +421,11 @@ fn setup(
         Transform::from_translation(STAGE + Vec3::splat(20.0)).looking_at(STAGE, Vec3::Y),
     ));
     commands.spawn((
-        Mesh3d(meshes.add(ground::tiles(IVec2::splat(FLOOR), |_| false))),
+        Mesh3d(meshes.add(ground::tiles(
+            IVec2::splat(FLOOR),
+            |_| ground::GRASS,
+            |_| 0.0,
+        ))),
         MeshMaterial3d(materials.add(StandardMaterial {
             perceptual_roughness: 1.0,
             reflectance: 0.0,

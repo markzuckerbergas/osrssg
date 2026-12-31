@@ -11,9 +11,10 @@ use osrssg::sim::{
     orders::{AfterFight, IssueOrder, Order, UnitOrder},
     save, sim_plugin,
     skills::{xp_for_level, Skill, Skills},
+    terrain::Terrain,
     units::{Character, Footprint, Mover, Tile},
     vision::Vision,
-    world::{Building, Herds, MapSpec, ResourceNode, Roam},
+    world::{yard, Building, Herds, MapSpec, ResourceNode, Roam},
     Feedback, Milestones, Refusal,
 };
 use rand::{rngs::ChaCha8Rng, RngExt, SeedableRng};
@@ -377,22 +378,59 @@ fn a_move_order_ends_gathering_for_good() {
 }
 
 #[test]
-fn nodes_run_out_and_grow_back() {
+fn a_felled_tree_is_gone_for_good_and_opens_the_way() {
     let mut g = Game::new(7);
     let a = g.character(0);
     let hatchet = g.ground(ItemId::Hatchet).unwrap();
     g.click(a, hatchet);
     g.until("hatchet", 200, |g| g.count(a, ItemId::Hatchet) == 1);
     let tree = g.node(ResourceKind::Tree, a);
+    let at = g.get::<Footprint>(tree).min;
     g.click(a, tree);
-    g.until("empty", 3000, |g| {
+    g.until("empty", 4000, |g| {
         g.get::<ResourceNode>(tree).remaining == 0
     });
-    assert_eq!(g.count(a, ItemId::Logs), ResourceKind::Tree.def().amount);
-    g.until("next tree", 3000, |g| {
-        g.count(a, ItemId::Logs) > ResourceKind::Tree.def().amount
+    let amount = ResourceKind::Tree.def().amount;
+    assert_eq!(g.count(a, ItemId::Logs), amount);
+    assert!(!g.world().resource::<Grid>().walkable(at), "a stump");
+    g.until("next tree", 3000, |g| g.count(a, ItemId::Logs) > amount);
+    g.until("the stump is gone", 400, |g| {
+        g.world().get_entity(tree).is_err()
     });
-    g.until("grown", 700, |g| g.get::<ResourceNode>(tree).remaining > 0);
+    assert!(g.world().resource::<Grid>().walkable(at));
+    for _ in 0..3000 {
+        g.tick();
+    }
+    let world = g.world();
+    let mut q = world.query::<(&ResourceNode, &Footprint)>();
+    assert!(q.iter(world).all(|(_, f)| f.min != at), "it grew back");
+}
+
+/// The last tree falls while its cutter is at the bank or on the way back.
+#[test]
+fn a_gatherer_stops_when_nothing_is_left() {
+    let mut g = Game::new(7);
+    let a = g.character(0);
+    g.give(a, ItemId::IronHatchet, 1);
+    let tree = g.node(ResourceKind::Tree, a);
+    let world = g.world();
+    let others: Vec<Entity> = world
+        .query::<(Entity, &ResourceNode)>()
+        .iter(world)
+        .filter(|(e, n)| n.kind == ResourceKind::Tree && *e != tree)
+        .map(|(e, _)| e)
+        .collect();
+    others.into_iter().for_each(|e| {
+        g.world().despawn(e);
+    });
+    g.world().get_mut::<ResourceNode>(tree).unwrap().remaining = 3;
+    g.click(a, tree);
+    g.until("done", 4000, |g| {
+        g.is_idle(a) && g.count(a, ItemId::Logs) == 3
+    });
+    let nothing = Some(Refusal::NothingLeft(ResourceKind::Tree));
+    assert_eq!(g.refused(a), nothing);
+    g.check();
 }
 
 #[test]
@@ -546,7 +584,7 @@ fn a_knocked_out_character_gets_up_with_its_bag() {
 }
 
 #[test]
-fn killed_cows_are_replaced() {
+fn a_killed_cow_is_not_replaced() {
     let mut g = Game::new(7);
     let cow = g.cow();
     let herd = |g: &mut Game| {
@@ -558,13 +596,128 @@ fn killed_cows_are_replaced() {
     g.give(a, ItemId::BronzeSword, 1);
     g.click(a, cow);
     g.until("one gone", 3000, |g| herd(g) < before);
-    g.order(
-        a,
-        Order::Move {
-            to: IVec2::new(48, 54),
-        },
-    );
-    g.until("herd is back", 1500, |g| herd(g) == before);
+    let to = IVec2::new(48, 54);
+    g.order(a, Order::Move { to });
+    for _ in 0..4000 {
+        g.tick();
+    }
+    assert!(herd(&mut g) < before);
+}
+
+/// A cow that never stands still used to get away without a scratch: whoever followed it began
+/// to raise the arm anew at each of its steps.
+#[test]
+fn a_walking_cow_is_hit_as_soon_as_it_is_caught() {
+    for seed in 0..10 {
+        let mut g = Game::new(seed);
+        let (a, cow) = (g.character(0), g.cow());
+        let home = g.get::<Roam>(cow).home;
+        g.click(a, cow);
+        let mut corner = 0;
+        let mut near = 0;
+        g.until("the first blow", 700, |g| {
+            // Round and round the pasture, without a pause.
+            if g.is_idle(cow) {
+                corner = (corner + 1) % 4;
+                let to = home
+                    + [
+                        IVec2::new(3, 2),
+                        IVec2::new(-3, 2),
+                        -IVec2::new(3, 2),
+                        IVec2::new(3, -2),
+                    ][corner];
+                g.order(cow, Order::Move { to });
+            }
+            let d = g.get::<Tile>(a).0 - g.get::<Tile>(cow).0;
+            near += u32::from(d.abs().element_sum() <= 1);
+            g.heard
+                .iter()
+                .any(|f| matches!(f, Feedback::Swing { unit } if *unit == a))
+        });
+        assert!(
+            near < 40,
+            "seed {seed}: {near} ticks beside it without a blow"
+        );
+    }
+}
+
+#[test]
+fn trees_stand_in_woods_and_rocks_in_mining_sites() {
+    for seed in 0..20 {
+        let mut g = Game::new(seed);
+        let world = g.world();
+        let nodes: Vec<(ResourceKind, IVec2)> = world
+            .query::<(&ResourceNode, &Footprint)>()
+            .iter(world)
+            .map(|(n, at)| (n.kind, at.min))
+            .collect();
+        let is_tree = |k: ResourceKind| k == ResourceKind::Tree;
+        let company = |(kind, at): &(ResourceKind, IVec2)| {
+            let near = |(k, p): &&(ResourceKind, IVec2)| {
+                is_tree(*k) == is_tree(*kind) && (p - at).abs().max_element() <= 4
+            };
+            nodes.iter().filter(near).count() - 1
+        };
+        let trees: Vec<_> = nodes.iter().filter(|n| is_tree(n.0)).collect();
+        assert!(trees.len() >= 220, "seed {seed}: {} trees", trees.len());
+        let grouped = trees.iter().filter(|n| company(n) >= 4).count();
+        assert!(
+            grouped * 100 >= trees.len() * 80,
+            "seed {seed}: {grouped} of {} trees in woods",
+            trees.len()
+        );
+        for rock in nodes.iter().filter(|n| !is_tree(n.0)) {
+            assert!(company(rock) >= 2, "seed {seed}: a lonely {rock:?}");
+        }
+    }
+}
+
+#[test]
+fn there_are_hills_but_the_yard_is_level() {
+    for seed in 0..20 {
+        let mut g = Game::new(seed);
+        let terrain = g.world().resource::<Terrain>().clone();
+        let grid = g.world().resource::<Grid>().clone();
+        for c in yard(&grid) {
+            assert_eq!(terrain.height(cell_centre(c)), 0.0, "seed {seed}: {c}");
+        }
+        let cells = grid::cells_of(IVec2::ZERO, grid.size());
+        let up = cells
+            .filter(|c| terrain.height(cell_centre(*c)) > 0.5)
+            .count();
+        assert!(
+            (400..4000).contains(&up),
+            "seed {seed}: {up} cells up a hill"
+        );
+    }
+}
+
+/// Everything a new player has to reach can be reached.
+#[test]
+fn every_tree_and_rock_can_be_reached() {
+    for seed in 0..10 {
+        let mut g = Game::new(seed);
+        let a = g.character(0);
+        let grid = g.world().resource::<Grid>().clone();
+        let start = g.get::<Tile>(a).0;
+        let mut seen = std::collections::HashSet::from([start]);
+        let mut queue = vec![start];
+        while let Some(c) = queue.pop() {
+            for next in grid::NEIGHBOURS.map(|n| c + n) {
+                if grid.can_step(c, next) && seen.insert(next) {
+                    queue.push(next);
+                }
+            }
+        }
+        let world = g.world();
+        for (n, at) in world.query::<(&ResourceNode, &Footprint)>().iter(world) {
+            let beside = [IVec2::X, -IVec2::X, IVec2::Y, -IVec2::Y].map(|d| at.min + d);
+            assert!(
+                beside.iter().any(|c| seen.contains(c)),
+                "seed {seed}: {n:?} {at:?}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -691,7 +844,7 @@ fn iron_and_coal_lie_far_from_home_and_every_field_has_wolves() {
         let mut q = world.query::<(&UnitKind, &Tile)>();
         let wolves = q.iter(world).filter(|(k, _)| **k == UnitKind::Wolf);
         assert_eq!(wolves.count(), 9);
-        assert_eq!(herds.len(), 4);
+        assert_eq!(herds.len(), 7, "four of cows, three of wolves");
     }
 }
 
@@ -1037,6 +1190,27 @@ fn someone_knocked_out_when_the_game_was_saved_still_gets_up() {
     assert!(matches!(g.get(a), UnitOrder::Downed { .. }));
     g.until("up", 260, |g| g.is_idle(a));
     assert!(g.get::<Vitals>(a).hp > 0);
+}
+
+/// From before there were hills, and when things still grew back.
+#[test]
+fn an_older_save_can_still_be_played() {
+    let mut g = Game::new(7);
+    let text = save::write(g.world());
+    let (before, rest) = text.split_once("\"heights\":").unwrap();
+    let (_, after) = rest.split_once("\"herds\":").unwrap();
+    let old = format!("{before}\"herds\":{after}").replace(
+        "{\"kind\":\"Cow\",",
+        "{\"count\":4,\"every\":300,\"kind\":\"Cow\",",
+    );
+    assert!(old.contains("every") && !old.contains("heights"));
+    save::load(g.world(), save::parse(&old).unwrap());
+    let terrain = g.world().resource::<Terrain>().clone();
+    assert_eq!(terrain, Terrain::flat(IVec2::splat(96)));
+    for _ in 0..200 {
+        g.tick();
+        g.check();
+    }
 }
 
 #[test]

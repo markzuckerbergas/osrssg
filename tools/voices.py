@@ -2,10 +2,12 @@
 
     python3 tools/voices.py recordings/jose.m4a jose
 
-Say the lines below in this order, with about two seconds of silence between them. The clips go to
+Say the lines of LINES in this order, with about two seconds of silence between them. The clips go to
 assets/voices/<name>/ and are listed in web/assets.txt. To record more variations, pass the names:
 
     python3 tools/voices.py take.m4a jose --lines select_1,select_2,select_3
+
+--lines jobs stands for the second script, JOBS: two for each kind of job and each event.
 
 If the number of phrases does not fit, nothing is written and the phrases are listed with their
 times. Choose the good ones with --keep 1,2,4,...
@@ -19,6 +21,9 @@ import subprocess
 import sys
 
 LINES = [f"{line}_{n}" for line in ("select", "move", "work", "fight", "refuse") for n in (1, 2)]
+JOBS = [f"{line}_{n}" for line in (
+    "chop", "mine", "smelt", "forge", "cook", "hunt", "bank", "pickup",
+    "needtool", "bagfull", "nothingleft", "attacked", "levelup") for n in (1, 2)]
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RATE = 16000
 STEP = RATE // 100  # 10 ms
@@ -82,7 +87,7 @@ def main():
 
     level = levels(args.take)
     found = phrases(level)
-    names = args.lines.split(",")
+    names = JOBS if args.lines == "jobs" else args.lines.split(",")
     keep = [int(n) for n in args.keep.split(",")] if args.keep else range(1, len(found) + 1)
     if len(keep) != len(names) or not all(1 <= n <= len(found) for n in keep):
         for n, (a, b) in enumerate(found, 1):
