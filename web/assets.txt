@@ -57,6 +57,11 @@ models/tin_ore.glb
 models/tree_stump.glb
 models/tree.glb
 models/wolf.glb
+music/CREDITS.md
+music/midnight_tale.ogg
+music/suonatore_di_liuto.ogg
+music/teller_of_the_tales.ogg
+music/village_consort.ogg
 sounds/anvil_1.ogg
 sounds/anvil_2.ogg
 sounds/anvil_3.ogg

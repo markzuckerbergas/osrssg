@@ -8,7 +8,7 @@ use std::{collections::HashMap, time::Duration};
 use bevy::{prelude::*, time::common_conditions::on_real_timer};
 use serde::Deserialize;
 
-use super::{sounds, storage, voices};
+use super::{music, sounds, storage, voices};
 
 /// What the page asks for.
 #[derive(Deserialize, Default, Debug, PartialEq)]
@@ -87,7 +87,10 @@ fn asked_for() -> bool {
 
 /// Name, own volume, and whether it goes on without an end.
 fn all() -> Vec<(&'static str, f32, bool)> {
-    let mut all = vec![("voices", voices::VOLUME, false)];
+    let mut all = vec![
+        ("voices", voices::VOLUME, false),
+        ("music", music::VOLUME, true),
+    ];
     all.extend(sounds::volumes());
     all
 }

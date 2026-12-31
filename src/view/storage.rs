@@ -5,6 +5,8 @@
 pub const SAVE: &str = "save";
 /// Whether the sound is on.
 pub const SOUND: &str = "sound";
+/// Whether the music is on.
+pub const MUSIC: &str = "music";
 
 #[cfg(target_arch = "wasm32")]
 mod place {

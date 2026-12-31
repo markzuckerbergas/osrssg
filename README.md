@@ -15,6 +15,7 @@ You control two characters, Emilio and José. Each has its own bag, health and s
 - **Menu**: the game opens with a title menu. *How to play* shows seven short lessons, acted out by the game's own models. `Esc` pauses.
 - **Saving**: the game saves itself every five seconds and when the menu opens: in the browser's local storage, or natively in `save.json` in the folder it was started from. *Continue* goes on from there. Orders are not saved, so everybody wakes up idle.
 - **Voices**: Emilio and José answer when they are chosen or get an order. The sound can be switched off in the menu.
+- **Music**: quiet tunes with pauses between them, by Kevin MacLeod; see `assets/music/CREDITS.md`. It has a button of its own in the menu.
 - **Sounds**: tools, fights, animals, the furnace and the fire, birds and wind. What happens far from the middle of the screen is quieter. They are real recordings in the public domain, listed in `assets/sounds/SOURCES.md`.
 - **Exploring**: the map starts black. Characters and buildings see a few tiles around them, and what they have seen stays on the map. Where nobody looks at the moment it is grey: trees and rocks show as they were last seen, and animals are hidden.
 - **Helpers**: a full gatherer walks to the bank and returns by itself, moves on when a tree or rock is used up, a station fetches its materials from the bank, and a badly hurt character eats a meal from the bag.
@@ -97,6 +98,7 @@ src/
     ├── storage.rs # local storage or file
     ├── mixer.rs   # ?mix: sliders for the volumes
     ├── voices.rs  # who says what, and when
+    ├── music.rs   # which tune plays, and when
     ├── sounds.rs  # every other sound, and how loud it is
     ├── fog.rs      # black, grey and clear
     └── camera.rs, ground.rs
@@ -119,7 +121,7 @@ web/                # loader page, build script, local server, headless-Chrome c
 - **A recipe or a station**: `RecipeId` and `BuildingKind` in `defs.rs`, a place in `BUILDINGS` in `world.rs`.
 - **Voices**: one recording per character, cut by `tools/voices.py`; see `tools/README.md`.
 - **A sound**: its recordings in `tools/sounds.py`, an `Effect` in `sounds.rs` and what sets it off there.
-- **Volumes**: put `?mix` at the end of the page's address to try them out while playing. What you like goes into `def()` in `sounds.rs`, `MASTER` there and `VOLUME` in `voices.rs`.
+- **Volumes**: put `?mix` at the end of the page's address to try them out while playing. What you like goes into `def()` in `sounds.rs`, `MASTER` there and `VOLUME` in `voices.rs` and `music.rs`.
 - **A lesson**: an entry in `lesson()` in `lessons.rs`: who is on the stage and what happens when.
 - **Balance**: only `defs.rs`, and the formulas at the top of `combat.rs` and `skills.rs`.
 
