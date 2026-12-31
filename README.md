@@ -9,12 +9,13 @@ You control two characters, Emilio and José. Each has its own bag, health and s
 - **Smith**: pick up the pickaxe, mine copper and tin, smelt them into bars in the furnace, and make a bronze sword at the anvil. With more practice, fetch iron and coal from far away and forge an iron sword, hatchet and pickaxe.
 - **Cook**: pick up the hatchet, chop trees for logs, beat one of the cows behind the house for meat, and cook it over the logs at the fire. A meal restores health; a beginner burns some.
 - **Tools**: trees need a hatchet, rocks need a pickaxe. The map starts with one of each, in bronze, and they can change hands through the bank. Iron ones gather more often; the best tool and weapon in the bag are used by themselves.
-- **The far fields**: copper and tin lie around the house. Coal (Mining 5) and iron (Mining 7) grow only in three fields far out, and a pack of wolves lives in each.
+- **The land**: trees stand in woods, and ore lies in mining sites up in low hills. Copper and tin are close to the house. Coal (Mining 5) and iron (Mining 7) grow only in three fields far out, and a pack of wolves lives in each.
+- **Nothing comes back**: a felled tree, an empty rock and a dead animal are gone for good, and the ground where they stood is open. There are three more herds of cows further out.
 - **Skills**: Woodcutting, Mining, Smithing, Cooking, Attack, Strength and Defence, up to level 40. A higher level gathers more often, works faster, burns less and hits harder.
 - **Combat**: a swing first rolls whether it lands (Attack against Defence) and then for how much (Strength and weapon). Cows hit back; wolves attack whoever comes close and give up when they are led too far from home. A gatherer that is attacked defends itself and then goes back to work. A character at 0 health wakes up in front of the house after ten seconds and keeps its bag.
 - **Menu**: the game opens with a title menu. *How to play* shows seven short lessons, acted out by the game's own models. `Esc` pauses.
 - **Saving**: the game saves itself every five seconds and when the menu opens: in the browser's local storage, or natively in `save.json` in the folder it was started from. *Continue* goes on from there. Orders are not saved, so everybody wakes up idle.
-- **Voices**: Emilio and José answer when they are chosen or get an order. The sound can be switched off in the menu.
+- **Voices**: Emilio and José answer when they are chosen or get an order, with a line for each kind of work once it is recorded (`tools/README.md`). The sound can be switched off in the menu.
 - **Music**: quiet tunes with pauses between them, by Kevin MacLeod; see `assets/music/CREDITS.md`. It has a button of its own in the menu.
 - **Sounds**: tools, fights, animals, the furnace and the fire, birds and wind. What happens far from the middle of the screen is quieter. They are real recordings in the public domain, listed in `assets/sounds/SOURCES.md`.
 - **Exploring**: the map starts black. Characters and buildings see a few tiles around them, and what they have seen stays on the map. Where nobody looks at the moment it is grey: trees and rocks show as they were last seen, and animals are hidden.
@@ -78,7 +79,8 @@ src/
 ├── sim/            # the game without a window; knows nothing about view/
 │   ├── mod.rs      # sim_plugin: the systems and their order, Feedback, Milestones
 │   ├── defs.rs     # every number and name: items, nodes, recipes, buildings, units
-│   ├── world.rs    # the map: what stands where, regrowth, herds and packs
+│   ├── world.rs    # the map: what stands where; what is used up is cleared away
+│   ├── terrain.rs  # the height of the ground
 │   ├── grid.rs     # blocked cells, who holds which cell
 │   ├── nav.rs      # path search, spreading a group over cells
 │   ├── units.rs    # tile movement

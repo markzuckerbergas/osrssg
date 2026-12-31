@@ -7,12 +7,14 @@ use bevy::{gltf::Gltf, prelude::*, world_serialization::WorldInstanceReady};
 
 use super::{
     fog::{dim_things, shade_things, Shown},
+    ground::speckle,
     pointer::Selected,
     FrameSet,
 };
 use crate::sim::{
     defs::{ItemId, ItemUse, ResourceKind, VisualId},
-    units::{Activity, Character, Held, Mover, PickBox},
+    terrain::Terrain,
+    units::{Activity, Character, Footprint, Held, Mover, PickBox, Tile},
     Feedback, Paused,
 };
 
@@ -162,6 +164,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (
+                settle,
                 shade_things,
                 dress,
                 dim_things::<ModelReady>,
@@ -195,30 +198,66 @@ fn load(mut commands: Commands, assets: Res<AssetServer>) {
     commands.insert_resource(Library(library));
 }
 
+/// A ring or disc lying on the ground, whatever its slope.
+pub fn flat_on(terrain: &Terrain, at: Vec2, above: f32) -> Transform {
+    let up = Quat::from_rotation_arc(Vec3::Y, terrain.normal(at));
+    Transform::from_xyz(at.x, terrain.height(at) + above, at.y)
+        .with_rotation(up * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2))
+}
+
+/// Lifts everything new to the height of the ground, which the simulation does not care about.
+fn settle(
+    terrain: Res<Terrain>,
+    mut things: Query<(&mut Transform, Option<&Footprint>), Or<(Added<Footprint>, Added<Tile>)>>,
+) {
+    for (mut transform, footprint) in &mut things {
+        let at = transform.translation.xz();
+        transform.translation.y = terrain.height(at);
+        if let Some(Footprint { min, size }) = footprint {
+            // On a slope a little into the ground, so that no side hangs in the air.
+            let corners = [IVec2::ZERO, IVec2::X, IVec2::Y, IVec2::ONE];
+            let lowest = corners.map(|c| terrain.corner(min + c * size));
+            let lowest = lowest.into_iter().fold(f32::MAX, f32::min);
+            transform.translation.y = transform.translation.y.midpoint(lowest);
+        }
+    }
+}
+
+/// Trees of one wood are not all the same.
+fn growth(at: Vec3) -> (f32, f32) {
+    let c = at.xz().as_ivec2();
+    (
+        std::f32::consts::TAU * speckle(c),
+        0.85 + 0.35 * speckle(c + 37),
+    )
+}
+
 /// Gives each thing the model for what was last seen of it. Until the file has arrived, or if it is
 /// missing, a plain box of the right size stands in.
 fn dress(
     mut commands: Commands,
     assets: Res<AssetServer>,
     library: Res<Library>,
-    things: Query<(Entity, &Shown, &PickBox, Option<&ModelChild>), Changed<Shown>>,
+    things: Query<(Entity, &Shown, &PickBox, &Transform, Option<&ModelChild>), Changed<Shown>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut stand_in: Local<Option<(Handle<Mesh>, Handle<StandardMaterial>)>>,
 ) {
-    for (thing, Shown(visual), volume, old) in &things {
+    for (thing, Shown(visual), volume, at, old) in &things {
         if let Some(old) = old {
             commands.entity(old.0).try_despawn();
         }
         let asset = &library.0[model(*visual)];
-        let turn = match visual {
-            VisualId::Anvil => std::f32::consts::FRAC_PI_4,
-            _ => 0.0,
+        let (turn, scale) = match visual {
+            VisualId::Anvil => (std::f32::consts::FRAC_PI_4, 1.0),
+            VisualId::Tree | VisualId::Stump => growth(at.translation),
+            _ => (0.0, 1.0),
         };
         let child = commands
             .spawn((
                 WorldAssetRoot(asset.scene.clone()),
-                Transform::from_rotation(Quat::from_rotation_y(turn)),
+                Transform::from_rotation(Quat::from_rotation_y(turn))
+                    .with_scale(Vec3::splat(scale)),
                 Visibility::default(),
                 ChildOf(thing),
             ))
@@ -316,13 +355,14 @@ fn attach_rigs(
 fn place_units(
     time: Res<Time>,
     fixed: Res<Time<Fixed>>,
+    terrain: Res<Terrain>,
     mut units: Query<(&Mover, &mut Transform)>,
 ) {
     let blend = fixed.overstep_fraction();
     let turn = 1.0 - (-TURN_SPEED * time.delta_secs()).exp();
     for (mover, mut transform) in &mut units {
         let at = mover.prev.lerp(mover.curr, blend);
-        let translation = Vec3::new(at.x, 0.0, at.y);
+        let translation = Vec3::new(at.x, terrain.height(at), at.y);
         if transform.translation != translation {
             transform.translation = translation;
         }
@@ -503,14 +543,22 @@ fn add_rings(
 }
 
 fn show_rings(
-    selected: Query<(), With<Selected>>,
-    mut rings: Query<(&SelectionRing, &mut Visibility)>,
+    terrain: Res<Terrain>,
+    selected: Query<&Transform, (With<Selected>, Without<SelectionRing>)>,
+    mut rings: Query<(&SelectionRing, &mut Transform, &mut Visibility)>,
 ) {
-    for (ring, mut visibility) in &mut rings {
-        visibility.set_if_neq(if selected.contains(ring.0) {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
+    for (ring, mut transform, mut visibility) in &mut rings {
+        let Ok(unit) = selected.get(ring.0) else {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        visibility.set_if_neq(Visibility::Inherited);
+        // The unit stands upright and turns; its ring lies on the slope and does not.
+        let flat = flat_on(&terrain, unit.translation.xz(), 0.05);
+        transform.set_if_neq(Transform {
+            translation: Vec3::Y * 0.05,
+            rotation: unit.rotation.inverse() * flat.rotation,
+            ..*transform
         });
     }
 }

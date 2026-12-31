@@ -17,8 +17,8 @@ use super::{
 
 /// How far a gatherer looks for the next tree or rock of the same kind, in explored land.
 const RETARGET_RADIUS: i32 = 12;
-/// How often one that waits for regrowth looks around.
-const WAIT_TICKS: u64 = 20;
+/// How long a stump or rubble marks the place before it is open ground.
+const REMAINS_TICKS: u64 = 300;
 
 /// Gives experience and reports a level-up.
 pub fn award(
@@ -76,17 +76,13 @@ pub fn gather(
         let UnitOrder::Gather {
             node: id,
             kind,
+            near,
             phase,
         } = *current
         else {
             continue;
         };
-        let Ok((node, at)) = nodes.get(id) else {
-            *current = UnitOrder::Idle;
-            continue;
-        };
-        let live = node.remaining > 0;
-        let (at, def) = (*at, kind.def());
+        let def = kind.def();
         macro_rules! stop {
             ($why:expr) => {{
                 *current = UnitOrder::Idle;
@@ -99,9 +95,12 @@ pub fn gather(
         let Some((_, bonus)) = bag.tool(def.tool) else {
             stop!(Refusal::NeedsTool(def.tool));
         };
+        // None once it is used up, whether or not a stump still marks the place.
+        let live = nodes.get(id).ok().filter(|(node, _)| node.remaining > 0);
+        let at = live.map(|(_, at)| *at);
         let mut target = id;
-        let next = match phase {
-            GatherPhase::Bank => match mover.go(tile.0, house.beside()) {
+        let next = match (phase, at) {
+            (GatherPhase::Bank, _) => match mover.go(tile.0, house.beside()) {
                 Reach::Walking => continue,
                 Reach::Failed => stop!(Refusal::NoWay),
                 Reach::Here => {
@@ -114,42 +113,33 @@ pub fn gather(
                 }
             },
             _ if bag.free() == 0 => GatherPhase::Bank,
-            GatherPhase::Node => {
-                if !live && tick.0.is_multiple_of(WAIT_TICKS) {
-                    if let Some(other) = nearest_node(&nodes, &ids, &vision, kind, at.min, None) {
-                        target = other;
-                    }
-                }
-                if target == id {
-                    match mover.go(tile.0, at.beside()) {
-                        Reach::Here if live => {
-                            mover.face = Some(footprint_centre(at.min, at.size));
-                            GatherPhase::Swing { ticks: 0 }
-                        }
-                        // Beside a stump: wait here for it to grow back.
-                        Reach::Here | Reach::Walking => continue,
-                        Reach::Failed => {
-                            match nearest_node(&nodes, &ids, &vision, kind, tile.0, Some(id)) {
-                                Some(other) => {
-                                    target = other;
-                                    GatherPhase::Node
-                                }
-                                None => stop!(Refusal::NoWay),
-                            }
-                        }
-                    }
-                } else {
+            (_, None) => match nearest_node(&nodes, &ids, &vision, kind, near, None) {
+                Some(other) => {
+                    target = other;
                     GatherPhase::Node
                 }
-            }
-            GatherPhase::Swing { .. } if !live => {
-                target = nearest_node(&nodes, &ids, &vision, kind, at.min, None).unwrap_or(id);
-                GatherPhase::Node
-            }
-            GatherPhase::Swing { ticks } if ticks + 1 < def.swing_ticks => {
+                None => stop!(Refusal::NothingLeft(kind)),
+            },
+            (GatherPhase::Node, Some(at)) => match mover.go(tile.0, at.beside()) {
+                Reach::Here => {
+                    mover.face = Some(footprint_centre(at.min, at.size));
+                    GatherPhase::Swing { ticks: 0 }
+                }
+                Reach::Walking => continue,
+                Reach::Failed => {
+                    match nearest_node(&nodes, &ids, &vision, kind, tile.0, Some(id)) {
+                        Some(other) => {
+                            target = other;
+                            GatherPhase::Node
+                        }
+                        None => stop!(Refusal::NoWay),
+                    }
+                }
+            },
+            (GatherPhase::Swing { ticks }, _) if ticks + 1 < def.swing_ticks => {
                 GatherPhase::Swing { ticks: ticks + 1 }
             }
-            GatherPhase::Swing { .. } => {
+            (GatherPhase::Swing { .. }, _) => {
                 let chance = def.chance(skills.level(def.skill)) + bonus;
                 if rng.0.random_range(0..1000) < chance {
                     if let Ok((mut node, _)) = nodes.get_mut(id) {
@@ -157,7 +147,7 @@ pub fn gather(
                         milestones.note(def.yields);
                         node.remaining -= 1;
                         if node.remaining == 0 {
-                            node.regrow_at = tick.0 + def.regrow_ticks;
+                            node.gone_at = tick.0 + REMAINS_TICKS;
                             feedback.write(Feedback::UsedUp { node: id });
                         }
                     }
@@ -173,6 +163,7 @@ pub fn gather(
         *current = UnitOrder::Gather {
             node: target,
             kind,
+            near: at.map_or(near, |at| at.min),
             phase: next,
         };
     }

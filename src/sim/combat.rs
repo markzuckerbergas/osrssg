@@ -25,6 +25,9 @@ const XP_PER_DAMAGE: u32 = 8;
 /// For being swung at, hit or miss.
 const XP_PER_SWING_TAKEN: u32 = 6;
 const BITE_TICKS: u64 = 30;
+/// How long a character that has caught up needs before its first blow. A walking cow stays on a
+/// cell for 20 ticks, and is gone again after that.
+const CHARACTER_WIND_UP: u64 = 2;
 /// How far a hunter looks for the next animal.
 const HUNT_RADIUS: i32 = 10;
 /// How often wild animals look for somebody to attack.
@@ -260,7 +263,7 @@ pub fn fight(
                     engaged: false,
                     after,
                 }),
-                AfterFight::Gather { node, kind } => Some(back_to_work(node, kind)),
+                AfterFight::Gather { node, kind, near } => Some(back_to_work(node, kind, near)),
                 _ => home.and_then(|home| {
                     let free = assign_destinations(&grid, home, &[(unit, here)]);
                     free.first().map(|(_, to)| UnitOrder::Move { to: *to })
@@ -292,7 +295,7 @@ pub fn fight(
             if reach == Reach::Failed {
                 mover.halt();
                 *current = match after {
-                    AfterFight::Gather { node, kind } => back_to_work(node, kind),
+                    AfterFight::Gather { node, kind, near } => back_to_work(node, kind, near),
                     _ => UnitOrder::Idle,
                 };
                 if matches!(after, AfterFight::Hunt(_)) {
@@ -316,7 +319,12 @@ pub fn fight(
                 };
             }
             if here_now && !engaged {
-                vitals.next_swing = vitals.next_swing.max(tick + def.cadence / 4);
+                let wind_up = if kind == UnitKind::Character {
+                    CHARACTER_WIND_UP
+                } else {
+                    def.cadence / 4
+                };
+                vitals.next_swing = vitals.next_swing.max(tick + wind_up);
             }
             if !here_now || tick < vitals.next_swing {
                 continue;
@@ -393,12 +401,16 @@ pub fn fight(
             // other errand the player knows better.
             let after = match (*their_kind, &*their_order) {
                 (_, UnitOrder::Attack { .. }) => None,
-                (UnitKind::Character, UnitOrder::Gather { node, kind, .. }) => {
-                    Some(AfterFight::Gather {
-                        node: *node,
-                        kind: *kind,
-                    })
-                }
+                (
+                    UnitKind::Character,
+                    UnitOrder::Gather {
+                        node, kind, near, ..
+                    },
+                ) => Some(AfterFight::Gather {
+                    node: *node,
+                    kind: *kind,
+                    near: *near,
+                }),
                 (UnitKind::Character, UnitOrder::Idle) => Some(AfterFight::Rest),
                 (UnitKind::Character, _) => None,
                 _ => Some(AfterFight::Rest),
@@ -418,10 +430,11 @@ pub fn fight(
     }
 }
 
-fn back_to_work(node: Entity, kind: ResourceKind) -> UnitOrder {
+fn back_to_work(node: Entity, kind: ResourceKind, near: IVec2) -> UnitOrder {
     UnitOrder::Gather {
         node,
         kind,
+        near,
         phase: GatherPhase::Node,
     }
 }

@@ -8,11 +8,13 @@ use super::{
     fog::Shade,
     hud::text,
     pointer::{Drag, OrderGiven},
+    visuals::flat_on,
     FrameSet,
 };
 use crate::sim::{
     combat::Vitals,
     defs::{UnitKind, CHARACTER_NAMES},
+    terrain::Terrain,
     units::Character,
     Feedback,
 };
@@ -271,14 +273,14 @@ fn drag_box(drag: Res<Drag>, node: Single<(&mut Node, &mut Visibility), With<Dra
 
 fn order_marker(
     time: Res<Time>,
+    terrain: Res<Terrain>,
     mut given: MessageReader<OrderGiven>,
     marker: Single<(&mut Marker, &mut Transform, &mut Visibility)>,
 ) {
     let (mut marker, mut transform, mut visibility) = marker.into_inner();
     if let Some(order) = given.read().last() {
         marker.born = time.elapsed_secs();
-        transform.translation.x = order.at.x;
-        transform.translation.z = order.at.y;
+        *transform = flat_on(&terrain, order.at, 0.05);
         visibility.set_if_neq(Visibility::Inherited);
     }
     if *visibility != Visibility::Hidden {

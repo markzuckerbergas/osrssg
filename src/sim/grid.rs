@@ -77,6 +77,14 @@ impl Grid {
         }
     }
 
+    /// Opens cells again when what stood on them is gone.
+    pub fn unblock(&mut self, min: IVec2, size: IVec2) {
+        for c in cells_of(min, size) {
+            let i = self.index(c);
+            self.blocked[i] = false;
+        }
+    }
+
     /// Takes a free cell for `unit`. False if it is blocked or held by someone else.
     pub fn claim(&mut self, c: IVec2, unit: Entity) -> bool {
         if !self.walkable(c) || self.occupant(c).is_some_and(|o| o != unit) {

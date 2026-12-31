@@ -10,6 +10,7 @@ pub mod nav;
 pub mod orders;
 pub mod save;
 pub mod skills;
+pub mod terrain;
 pub mod units;
 pub mod vision;
 pub mod work;
@@ -17,7 +18,7 @@ pub mod world;
 
 use bevy::prelude::*;
 
-use defs::{ItemId, RecipeId, ToolKind};
+use defs::{ItemId, RecipeId, ResourceKind, ToolKind};
 use orders::UnitOrder;
 use skills::Skill;
 use units::{Activity, Held, Mover};
@@ -71,6 +72,8 @@ pub enum Refusal {
     NotFood,
     StillChewing,
     NoWay,
+    /// Every tree or rock of this kind that is known nearby is used up.
+    NothingLeft(ResourceKind),
 }
 
 /// Everything that happens and that the player should see. The simulation never reads it.
@@ -100,7 +103,7 @@ pub enum Feedback {
     Banked {
         unit: Entity,
     },
-    /// Nothing is left of this tree or rock until it grows back.
+    /// Nothing is left of this tree or rock.
     UsedUp {
         node: Entity,
     },
@@ -165,8 +168,7 @@ pub fn sim_plugin(app: &mut App) {
                     orders::run_errands,
                     work::gather,
                     work::craft,
-                    world::regrow,
-                    world::refill_herds,
+                    world::clear_away,
                 )
                     .chain()
                     .in_set(SimSet::Economy),

@@ -47,6 +47,12 @@ pub const SCREEN_DOWN: Vec2 = Vec2::new(
 /// A stretch of ground looks this much shorter along the screen's vertical: 1 / sqrt(3).
 pub const FORESHORTENING: f32 = 0.577_350_3;
 
+/// The point at height 0 that is on the same spot of the screen: what to focus on to see `p` in
+/// the middle.
+pub fn behind(p: Vec3) -> Vec2 {
+    p.xz() - DIRECTION.xz() / DIRECTION.y * p.y
+}
+
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, setup).add_systems(
         Update,

@@ -33,7 +33,7 @@ pub enum Shade {
 }
 
 /// What a thing looked like when it was last in sight. The model follows this and not the
-/// [`VisualId`]: a tree that grows back in the grey stays a stump until somebody looks.
+/// [`VisualId`]: a tree that was cut down stays a tree until somebody looks.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Shown(pub VisualId);
 

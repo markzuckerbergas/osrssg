@@ -84,6 +84,7 @@ pub enum AfterFight {
     Gather {
         node: Entity,
         kind: ResourceKind,
+        near: IVec2,
     },
 }
 
@@ -97,6 +98,8 @@ pub enum UnitOrder {
     Gather {
         node: Entity,
         kind: ResourceKind,
+        /// Where it works. The next tree or rock is looked for around here.
+        near: IVec2,
         phase: GatherPhase,
     },
     Bank {
@@ -141,7 +144,7 @@ pub fn apply_orders(
         &mut Vitals,
         Option<&Skills>,
     )>,
-    nodes: Query<&ResourceNode>,
+    nodes: Query<(&ResourceNode, &Footprint)>,
     items: Query<&GroundItem>,
     buildings: Query<&Building>,
 ) {
@@ -258,7 +261,7 @@ pub fn apply_orders(
                     }
                 }
                 (_, Some(target), None) => {
-                    if let Ok(node) = nodes.get(target) {
+                    if let Ok((node, at)) = nodes.get(target) {
                         let def = node.kind.def();
                         if bag.tool(def.tool).is_none() {
                             Err(Refusal::NeedsTool(def.tool))
@@ -266,6 +269,7 @@ pub fn apply_orders(
                             skilled(def.skill, def.min_level).map(|()| UnitOrder::Gather {
                                 node: target,
                                 kind: node.kind,
+                                near: at.min,
                                 phase: GatherPhase::Node,
                             })
                         }

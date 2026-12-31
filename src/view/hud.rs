@@ -717,6 +717,12 @@ fn hear_refusals(
             Refusal::NotFood => format!("{name} cannot eat that"),
             Refusal::StillChewing => format!("{name} is still chewing"),
             Refusal::NoWay => format!("{name} cannot get there"),
+            Refusal::NothingLeft(kind) => {
+                format!(
+                    "{name} knows of no other {} nearby",
+                    kind.def().name.to_lowercase()
+                )
+            }
         };
         notice.until = time.elapsed_secs() + NOTICE_SECONDS;
     }
@@ -761,7 +767,7 @@ fn hint(
             return Some(format!("{}: out of sight, shown as last seen", def.name));
         }
         return Some(if node.remaining == 0 {
-            format!("{}: used up, it will grow back", def.name)
+            format!("{}: used up", def.name)
         } else {
             let level = match def.min_level {
                 1 => String::new(),
