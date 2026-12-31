@@ -109,6 +109,7 @@ pub fn gather(
                         // Only kept items: without this it would walk back and forth for ever.
                         stop!(Refusal::BagFull);
                     }
+                    feedback.write(Feedback::Banked { unit });
                     GatherPhase::Node
                 }
             },
@@ -157,6 +158,7 @@ pub fn gather(
                         node.remaining -= 1;
                         if node.remaining == 0 {
                             node.regrow_at = tick.0 + def.regrow_ticks;
+                            feedback.write(Feedback::UsedUp { node: id });
                         }
                     }
                     award(&mut skills, def.skill, def.xp, unit, &mut feedback);
@@ -217,6 +219,7 @@ pub fn craft(
             (Reach::Failed, _) => Err(Refusal::NoWay),
             (Reach::Here, CraftPhase::Bank) => {
                 if bank.exchange_for(&mut bag, def.inputs, left) > 0 {
+                    feedback.write(Feedback::Banked { unit });
                     Ok(Some(CraftPhase::Station))
                 } else if bag.free() < def.slots() {
                     Err(Refusal::BagFull)

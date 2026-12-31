@@ -1,8 +1,9 @@
-# Model and voice tools
+# Model, voice and sound tools
 
 - `tools/modelgen` (Python 3, standard library only) builds every model in `assets/models` from code. The same source always gives the same file.
 - `tools/gltf_tool.py` inspects any `.glb`.
 - `tools/voices.py` cuts one long voice recording into the clips the game plays; see below.
+- `tools/sounds.py` builds the sound effects from public-domain recordings; see below.
 - `examples/model_viewer.rs` renders any `.glb` off-screen, posed by a named clip, and writes PNG frames.
 
 ```bash
@@ -29,6 +30,12 @@ Record one take per character, with about two seconds of silence between the lin
 | `refuse`: cannot do it | "I can't do that." | "Not like this." |
 
 `VOICES` in `src/view/voices.rs` says which voice each character has. Further variations (`select_3.ogg`) are used as soon as they are listed in `web/assets.txt`, which the script does.
+
+## Sound effects
+
+`python3 tools/sounds.py` builds everything in `assets/sounds` and needs `ffmpeg`; names after it build only those, for example `python3 tools/sounds.py moo pick`. `EFFECTS` and `LOOPS` in the script say which piece of which recording each sound is made of. The recordings are fetched into `recordings/sounds/`, which git ignores.
+
+To use a recording of your own, save it there as a `.wav` with a new number as its name, add that number to `SOURCES` with who made it, and use it in `EFFECTS`. Only use what you recorded or what is in the public domain: `SOURCES.md` says that everything is. How loud a sound is in the game stands in `src/view/sounds.rs`.
 
 ## Using your own model
 

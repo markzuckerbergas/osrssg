@@ -121,6 +121,9 @@ fn spawn_floats(
                 (unit, line, 19.0, Color::srgb(1.0, 0.84, 0.36))
             }
             Feedback::Swing { .. }
+            | Feedback::PickedUp { .. }
+            | Feedback::Banked { .. }
+            | Feedback::UsedUp { .. }
             | Feedback::Down { .. }
             | Feedback::Hunted { .. }
             | Feedback::Refused { .. } => continue,

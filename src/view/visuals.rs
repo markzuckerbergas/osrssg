@@ -121,29 +121,61 @@ struct Rig {
     playing: Option<&'static str>,
     /// Plays to its end before the loop for the current activity comes back.
     once_until: f32,
+    /// How far into the clip it was a frame ago, in seconds of the clip.
+    clip_at: f32,
     in_hand: Option<Entity>,
+}
+
+/// A character's tool or foot comes down right now.
+#[derive(Message, Clone, Copy)]
+pub struct Beat {
+    pub unit: Entity,
+    pub clip: &'static str,
+}
+
+/// When that happens in the repeating clips, in seconds of the clip. The same times stand as
+/// `events` in tools/modelgen/models/character.py.
+fn beats(clip: &str) -> &'static [f32] {
+    match clip {
+        "Chop" | "Mine" => &[0.6],
+        "Work" => &[0.4],
+        "Walk" => &[0.0, 0.3],
+        _ => &[],
+    }
+}
+
+/// Did a repeating clip that went from `last` to `now` pass `beat`?
+fn passed(beat: f32, last: f32, now: f32) -> bool {
+    if last <= now {
+        last < beat && beat <= now
+    } else {
+        last < beat || beat <= now
+    }
 }
 
 #[derive(Component)]
 struct SelectionRing(Entity);
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, load).add_systems(
-        Update,
-        (
-            shade_things,
-            dress,
-            dim_things::<ModelReady>,
-            attach_rigs,
-            place_units.run_if(|paused: Res<Paused>| !paused.0),
-            animate,
-            show_held,
-            add_rings,
-            show_rings,
-        )
-            .chain()
-            .in_set(FrameSet::Present),
-    );
+    app.add_message::<Beat>()
+        .add_systems(Startup, load)
+        .add_systems(
+            Update,
+            (
+                shade_things,
+                dress,
+                dim_things::<ModelReady>,
+                attach_rigs,
+                place_units.run_if(|paused: Res<Paused>| !paused.0),
+                animate,
+                report_beats,
+                show_held,
+                add_rings,
+                show_rings,
+            )
+                .chain()
+                .in_set(FrameSet::Present),
+        );
 }
 
 fn load(mut commands: Commands, assets: Res<AssetServer>) {
@@ -274,6 +306,7 @@ fn attach_rigs(
             clips,
             playing: None,
             once_until: 0.0,
+            clip_at: 0.0,
             in_hand: None,
         });
     }
@@ -387,12 +420,37 @@ impl Rig {
             return;
         };
         self.playing = Some(clip);
+        self.clip_at = 0.0;
         if let Some(node) = known {
             let active = transitions.play(&mut player, *node, FADE);
             active.set_speed(speed).replay();
             if repeat {
                 active.repeat();
             }
+        }
+    }
+}
+
+fn report_beats(
+    paused: Res<Paused>,
+    mut units: Query<(Entity, &mut Rig), (With<Character>, With<Mover>)>,
+    players: Query<&AnimationPlayer>,
+    mut beat: MessageWriter<Beat>,
+) {
+    for (unit, mut rig) in &mut units {
+        let Some(clip) = rig.playing.filter(|clip| !beats(clip).is_empty()) else {
+            continue;
+        };
+        let active = rig.clips.nodes.get(clip).and_then(|node| {
+            let player = players.get(rig.player).ok()?;
+            player.animation(*node)
+        });
+        let Some(now) = active.map(|a| a.seek_time()) else {
+            continue;
+        };
+        let last = std::mem::replace(&mut rig.clip_at, now);
+        if !paused.0 && beats(clip).iter().any(|b| passed(*b, last, now)) {
+            beat.write(Beat { unit, clip });
         }
     }
 }
@@ -472,6 +530,16 @@ mod tests {
             );
             assert!(bundle.lines().any(|line| line == path), "{path}");
         }
+    }
+
+    #[test]
+    fn a_beat_is_heard_once_per_round() {
+        assert!(passed(0.6, 0.58, 0.61));
+        assert!(!passed(0.6, 0.61, 0.63));
+        // The clip starts over between two frames.
+        assert!(passed(0.0, 0.59, 0.01));
+        assert!(passed(0.6, 0.59, 0.01));
+        assert!(!passed(0.3, 0.59, 0.01));
     }
 
     /// A clip that is missing or misspelled would only show as a figure that does not move.

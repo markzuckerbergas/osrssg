@@ -13,7 +13,7 @@
 /save.unreadable.json*
 /sound.json*
 
-# raw voice recordings; tools/voices.py cuts them into assets/voices
+# raw recordings; tools/voices.py and tools/sounds.py cut them into assets/
 /recordings/
 
 # written by web/build.sh

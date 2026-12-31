@@ -396,6 +396,40 @@ fn nodes_run_out_and_grow_back() {
 }
 
 #[test]
+fn what_can_be_heard_is_reported() {
+    let mut g = Game::new(3);
+    let a = g.character(0);
+    let hatchet = g.ground(ItemId::Hatchet).unwrap();
+    g.click(a, hatchet);
+    g.until("the hatchet is taken", 600, |g| {
+        g.count(a, ItemId::Hatchet) == 1
+    });
+    let heard = |g: &Game, is: fn(&Feedback) -> bool| g.heard.iter().filter(|f| is(f)).count();
+    assert_eq!(heard(&g, |f| matches!(f, Feedback::PickedUp { .. })), 1);
+
+    let tree = g.node(ResourceKind::Tree, a);
+    g.world().get_mut::<ResourceNode>(tree).unwrap().remaining = 1;
+    g.click(a, tree);
+    g.until("the tree falls", 3000, |g| {
+        g.get::<ResourceNode>(tree).remaining == 0
+    });
+    let fell = |f: &&Feedback| matches!(f, Feedback::UsedUp { node } if *node == tree);
+    assert_eq!(g.heard.iter().filter(fell).count(), 1);
+
+    let logs = Order::Store { item: ItemId::Logs };
+    g.order(a, logs);
+    g.until("the logs are stored", 1000, |g| {
+        g.count(a, ItemId::Logs) == 0
+    });
+    let banked: fn(&Feedback) -> bool = |f| matches!(f, Feedback::Banked { .. });
+    assert_eq!(heard(&g, banked), 1);
+    // Without anything to store the chest stays closed.
+    g.order(a, logs);
+    g.until("back from the bank", 1000, |g| g.is_idle(a));
+    assert_eq!(heard(&g, banked), 1);
+}
+
+#[test]
 fn a_station_fetches_its_materials_from_the_bank() {
     let mut g = Game::new(7);
     let a = g.character(0);

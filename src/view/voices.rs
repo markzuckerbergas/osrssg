@@ -6,7 +6,12 @@
 
 use bevy::{audio::PlaybackMode, platform::collections::HashMap, prelude::*};
 
-use super::{menu, pointer::Selected, storage, FrameSet};
+use super::{
+    menu,
+    mixer::{Mixer, Preview},
+    pointer::Selected,
+    storage, FrameSet,
+};
 use crate::sim::{
     defs::UnitKind,
     orders::{IssueOrder, Order},
@@ -16,6 +21,8 @@ use crate::sim::{
 
 /// The voice of each character, by index. Emilio borrows José's until there is a recording.
 const VOICES: [&str; 2] = ["jose", "jose"];
+/// Leaves room for what else is heard at the same time.
+pub const VOLUME: f32 = 0.85;
 /// An order is acknowledged this much later, so that a refusal can take its place.
 const THINKING: f32 = 0.12;
 
@@ -123,6 +130,8 @@ fn speak(
     mut commands: Commands,
     time: Res<Time<Real>>,
     sound: Res<Sound>,
+    mut mixer: ResMut<Mixer>,
+    mut preview: MessageReader<Preview>,
     mut voices: ResMut<Voices>,
     mut chosen: MessageReader<Chosen>,
     mut orders: MessageReader<IssueOrder>,
@@ -138,6 +147,9 @@ fn speak(
         if let Ok((c, _)) = crew.get(*who) {
             *wanted = Some((now, c.index, Line::Select));
         }
+    }
+    if preview.read().any(|p| p.0 == "voices") {
+        *wanted = Some((now, 0, Line::Select));
     }
     let is_animal = |e| kinds.get(e).is_ok_and(|k| *k != UnitKind::Character);
     for IssueOrder { units, order } in orders.read() {
@@ -185,8 +197,10 @@ fn speak(
     }
     let settings = PlaybackSettings {
         mode: PlaybackMode::Despawn,
+        volume: bevy::audio::Volume::Linear(mixer.volume("voices", VOLUME)),
         ..default()
     };
+    mixer.note("voices");
     debug!("voice {who}: {line:?}");
     let e = commands.spawn((AudioPlayer(clip), settings)).id();
     *current = Some((e, who, line));
