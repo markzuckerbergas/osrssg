@@ -12,8 +12,9 @@
 /save.json*
 /save.unreadable.json*
 /sound.json*
+/music.json*
 
-# raw recordings; tools/voices.py and tools/sounds.py cut them into assets/
+# raw recordings; tools/voices.py, sounds.py and music.py turn them into assets/
 /recordings/
 
 # written by web/build.sh

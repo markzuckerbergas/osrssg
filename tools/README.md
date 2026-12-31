@@ -4,6 +4,7 @@
 - `tools/gltf_tool.py` inspects any `.glb`.
 - `tools/voices.py` cuts one long voice recording into the clips the game plays; see below.
 - `tools/sounds.py` builds the sound effects from public-domain recordings; see below.
+- `tools/music.py` turns the original music files, put into `recordings/music`, into the ones the game plays, and writes their credits.
 - `examples/model_viewer.rs` renders any `.glb` off-screen, posed by a named clip, and writes PNG frames.
 
 ```bash

@@ -8,6 +8,7 @@ use super::{
     camera::{home_focus, CameraFocus},
     hud::{framed, slot_colour, text, HudRoot, FAINT, GOLD, INK},
     lessons::{self, LESSONS},
+    music::Music,
     pointer::{HudAction, OpenStation, Selected},
     storage,
     voices::Sound,
@@ -44,6 +45,7 @@ pub enum MenuAction {
     NewGame,
     Lessons,
     Sound,
+    Music,
     Previous,
     Next,
     /// Back to, or out to, the menu.
@@ -124,7 +126,8 @@ pub fn plugin(app: &mut App) {
                     .run_if(
                         resource_changed::<Screen>
                             .or_else(resource_changed::<Session>)
-                            .or_else(resource_changed::<Sound>),
+                            .or_else(resource_changed::<Sound>)
+                            .or_else(resource_changed::<Music>),
                     )
                     .in_set(FrameSet::Present),
             ),
@@ -185,6 +188,7 @@ fn build(mut commands: Commands, picture: Res<lessons::Picture>) {
                     MenuAction::Lessons,
                     MenuAction::NewGame,
                     MenuAction::Sound,
+                    MenuAction::Music,
                 ] {
                     p.spawn(button(action, 300.0))
                         .with_child((Label(action), text("", 17.0, INK)));
@@ -196,6 +200,12 @@ fn build(mut commands: Commands, picture: Res<lessons::Picture>) {
                         margin: UiRect::top(px(10)),
                         ..default()
                     },
+                ));
+                // The licence asks for this; the titles are in assets/music/CREDITS.md.
+                p.spawn(text(
+                    "Music: Kevin MacLeod (incompetech.com), CC BY 4.0",
+                    12.0,
+                    FAINT,
                 ));
             });
 
@@ -315,6 +325,11 @@ fn act(world: &mut World) {
             sound.0 = !sound.0;
             return;
         }
+        (MenuAction::Music, _) => {
+            let mut music = world.resource_mut::<Music>();
+            music.0 = !music.0;
+            return;
+        }
         (MenuAction::Previous, Screen::Lesson(n)) => Screen::Lesson(n.saturating_sub(1)),
         (MenuAction::Next, Screen::Lesson(n)) if n + 1 < LESSONS => Screen::Lesson(n + 1),
         (MenuAction::Menu, Screen::Game) => {
@@ -393,6 +408,7 @@ fn show_labels(
     session: Res<Session>,
     screen: Res<Screen>,
     sound: Res<Sound>,
+    music: Res<Music>,
     mut labels: Query<(&Label, &mut Text), Without<SaveNote>>,
     mut buttons: Query<(&HudAction, &mut Node)>,
     mut note: Single<&mut Text, With<SaveNote>>,
@@ -409,6 +425,8 @@ fn show_labels(
             MenuAction::Next => "Next",
             MenuAction::Sound if sound.0 => "Sound: on",
             MenuAction::Sound => "Sound: off",
+            MenuAction::Music if music.0 => "Music: on",
+            MenuAction::Music => "Music: off",
             _ => "How to play",
         }
         .into();
